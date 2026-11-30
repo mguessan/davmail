@@ -2536,6 +2536,7 @@ public class EwsExchangeSession extends ExchangeSession {
             getOccurrenceMethod.addAdditionalProperty(Field.get("starttimezone"));
             getOccurrenceMethod.addAdditionalProperty(Field.get("lastmodified"));
             getOccurrenceMethod.addAdditionalProperty(Field.get("organizer"));
+            getOccurrenceMethod.addAdditionalProperty(Field.get("myresponsetype"));
             getOccurrenceMethod.enableNullFiltering(true);
             executeMethod(getOccurrenceMethod);
             return getOccurrenceMethod;
@@ -2565,6 +2566,21 @@ public class EwsExchangeSession extends ExchangeSession {
             }
         }
 
+        /**
+         * Get calendar owner response to the event from MyResponseType.
+         *
+         * @param getItemMethod get item method with myresponsetype property
+         * @return response (Accept, Tentative, Decline, NoResponseReceived) or null if not available,
+         * or if the owner is the organizer or the response is unknown
+         */
+        private String getMyResponse(GetItemMethod getItemMethod) throws IOException {
+            String myResponseType = getItemMethod.getResponseItem().get("MyResponseType");
+            if (myResponseType != null && !"Organizer".equals(myResponseType) && !"Unknown".equals(myResponseType)) {
+                return myResponseType;
+            }
+            return null;
+        }
+
         protected void fixAttendees(GetItemMethod getItemMethod, VObject vEvent) throws IOException {
             if (getItemMethod.getResponseItem() != null) {
                 List<EWSMethod.Attendee> attendees = getItemMethod.getResponseItem().getAttendees();
@@ -2585,11 +2601,27 @@ public class EwsExchangeSession extends ExchangeSession {
                         vEvent.addProperty(organizerProperty);
                     }
 
+                    // On an attendee copy, Exchange does not reliably keep the mailbox owner's response
+                    // in the attendees collection, MyResponseType holds the actual response
+                    String myResponse = getMyResponse(getItemMethod);
+                    String myPartstat = null;
+                    String calendarEmail = null;
+                    if (myResponse != null) {
+                        myPartstat = responseTypeToPartstatMap.get(myResponse);
+                        if (myPartstat != null) {
+                            calendarEmail = getCalendarEmail(folderPath);
+                        }
+                    }
+
                     // rebuild attendees from item attendees (includes Resources with cutype)
                     for (EWSMethod.Attendee attendee : attendees) {
                         VProperty attendeeProperty = new VProperty("ATTENDEE", "mailto:" + attendee.email);
                         attendeeProperty.addParam("CN", attendee.name);
-                        attendeeProperty.addParam("PARTSTAT", attendee.partstat);
+                        if (myPartstat != null && calendarEmail != null && calendarEmail.equalsIgnoreCase(attendee.email)) {
+                            attendeeProperty.addParam("PARTSTAT", myPartstat);
+                        } else {
+                            attendeeProperty.addParam("PARTSTAT", attendee.partstat);
+                        }
                         attendeeProperty.addParam("ROLE", attendee.role);
                         if (attendee.cutype != null) {
                             attendeeProperty.addParam("CUTYPE", attendee.cutype);

@@ -576,6 +576,11 @@ public class GraphExchangeSession extends ExchangeSession {
                 vEvent.addProperty(convertEmailAddressToVproperty("ORGANIZER", organizer.optJSONObject("emailAddress")));
             }
 
+            // On an attendee copy, the calendar owner's own response is the event responseStatus,
+            // the attendees collection does not reliably hold it
+            String myResponse = getMyResponse(jsonEvent);
+            String ownerEmail = folderId.getMailboxName();
+
             JSONArray attendees = jsonEvent.optJSONArray("attendees");
             if (attendees != null) {
                 for (int i = 0; i < attendees.length(); i++) {
@@ -585,6 +590,9 @@ public class GraphExchangeSession extends ExchangeSession {
 
                     // The response type. Possible values are: none, organizer, tentativelyAccepted, accepted, declined, notResponded.
                     String responseType = attendee.getJSONObject("status").optString("response");
+                    if (myResponse != null && ownerEmail != null && ownerEmail.equalsIgnoreCase(emailAddress.optString("address"))) {
+                        responseType = myResponse;
+                    }
                     attendeeProperty.addParam("PARTSTAT", responseTypeToPartstat(responseType));
 
                     // the attendee type: required, optional, resource.
@@ -606,6 +614,24 @@ public class GraphExchangeSession extends ExchangeSession {
                     vEvent.addProperty(attendeeProperty);
                 }
             }
+        }
+
+        /**
+         * Get calendar owner response to the event from event responseStatus.
+         *
+         * @param jsonEvent Graph event object
+         * @return response (accepted, tentativelyAccepted, declined, notResponded) or null if not available,
+         * or if the owner is the organizer or has not been invited (none, organizer)
+         */
+        private String getMyResponse(GraphObject jsonEvent) {
+            JSONObject responseStatus = jsonEvent.optJSONObject("responseStatus");
+            if (responseStatus != null) {
+                String response = responseStatus.optString("response", null);
+                if (response != null && !response.isEmpty() && !"none".equals(response) && !"organizer".equals(response)) {
+                    return response;
+                }
+            }
+            return null;
         }
 
         /**
@@ -4035,7 +4061,7 @@ public class GraphExchangeSession extends ExchangeSession {
     }
 
     @Override
-    public Message copyMessage(ExchangeSession.Message message, String targetFolder) throws IOException {
+    public ExchangeSession.Message copyMessage(ExchangeSession.Message message, String targetFolder) throws IOException {
         try {
             FolderId targetFolderId = getFolderId(targetFolder);
 
@@ -4054,7 +4080,7 @@ public class GraphExchangeSession extends ExchangeSession {
     }
 
     @Override
-    public Message moveMessage(ExchangeSession.Message message, String targetFolder) throws IOException {
+    public ExchangeSession.Message moveMessage(ExchangeSession.Message message, String targetFolder) throws IOException {
         try {
             FolderId targetFolderId = getFolderId(targetFolder);
 
