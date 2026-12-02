@@ -2002,11 +2002,6 @@ public class EwsExchangeSession extends ExchangeSession {
                 currentItemId = new ItemId(currentItem);
                 currentEtag = currentItem.get(Field.get("etag").getResponseName());
 
-                responseStatusUpdates = buildResponseStatusUpdates(currentItem, vCalendar);
-
-                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
-
-
                 // Check mozilla last ack and snooze
                 String newmozlastack = vCalendar.getFirstVeventPropertyValue("X-MOZ-LASTACK");
                 String currentmozlastack = currentItem.get(Field.get("xmozlastack").getResponseName());
@@ -2019,6 +2014,18 @@ public class EwsExchangeSession extends ExchangeSession {
                 isMozSendInvitations = (newmozlastack == null && newmozsnoozetime == null) // not thunderbird
                         || !(ismozack || ismozsnooze);
                 isMozDismiss = ismozack || ismozsnooze;
+
+                if (isMozDismiss) {
+                    // A snooze or dismiss only changes alarm state. The client sends the attendee
+                    // status back as it last saw it, so a difference to MyResponseType is stale data,
+                    // not an answer: never turn such an update into a meeting response.
+                    LOGGER.debug("Thunderbird snooze or dismiss, skip meeting response detection");
+                    responseStatusUpdates = new HashMap<>();
+                } else {
+                    responseStatusUpdates = buildResponseStatusUpdates(currentItem, vCalendar);
+                }
+
+                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
 
                 LOGGER.debug("Existing item found with etag: " + currentEtag + " client etag: " + etag + " id: " + currentItemId.id);
             }
