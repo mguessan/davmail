@@ -715,12 +715,8 @@ public class GraphExchangeSession extends ExchangeSession {
                 currentItemId = existingJsonEvent.optString("id", null);
                 currentEtag = new GraphObject(existingJsonEvent).optString("changeKey");
 
-                responseStatusUpdates = buildResponseStatusUpdates(existingJsonEvent, vCalendar);
-
                 isOrganizer = currentItem.optBoolean("isOrganizer");
                 isMeeting = currentItem.optJSONArray("attendees") != null;
-
-                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
 
                 // Check mozilla last ack and snooze
                 String newmozlastack = vCalendar.getFirstVeventPropertyValue("X-MOZ-LASTACK");
@@ -732,6 +728,15 @@ public class GraphExchangeSession extends ExchangeSession {
                 boolean ismozsnooze = newmozsnoozetime != null && !newmozsnoozetime.equals(currentmozsnoozetime);
 
                 isMozDismiss = ismozack || ismozsnooze;
+
+                if (isMozDismiss) {
+                    LOGGER.debug("Skip attendee status check on dismiss");
+                    responseStatusUpdates = new HashMap<>();
+                } else {
+                    responseStatusUpdates = buildResponseStatusUpdates(existingJsonEvent, vCalendar);
+                }
+
+                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
 
                 LOGGER.debug("Existing item found with etag: " + currentEtag + " client etag: " + etag + " id: " + currentItemId);
             }

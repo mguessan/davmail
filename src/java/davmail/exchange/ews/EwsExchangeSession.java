@@ -2002,11 +2002,6 @@ public class EwsExchangeSession extends ExchangeSession {
                 currentItemId = new ItemId(currentItem);
                 currentEtag = currentItem.get(Field.get("etag").getResponseName());
 
-                responseStatusUpdates = buildResponseStatusUpdates(currentItem, vCalendar);
-
-                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
-
-
                 // Check mozilla last ack and snooze
                 String newmozlastack = vCalendar.getFirstVeventPropertyValue("X-MOZ-LASTACK");
                 String currentmozlastack = currentItem.get(Field.get("xmozlastack").getResponseName());
@@ -2020,10 +2015,19 @@ public class EwsExchangeSession extends ExchangeSession {
                         || !(ismozack || ismozsnooze);
                 isMozDismiss = ismozack || ismozsnooze;
 
+                if (isMozDismiss) {
+                    LOGGER.debug("Skip attendee status check on dismiss");
+                    responseStatusUpdates = new HashMap<>();
+                } else {
+                    responseStatusUpdates = buildResponseStatusUpdates(currentItem, vCalendar);
+                }
+
+                isMeetingResponse = vCalendar.isMeeting() && !isOrganizer && !responseStatusUpdates.isEmpty();
+
                 LOGGER.debug("Existing item found with etag: " + currentEtag + " client etag: " + etag + " id: " + currentItemId.id);
             }
-            if (isMeetingResponse) {
-                LOGGER.debug("Ignore etag check, meeting response");
+            if (isMeetingResponse || isMozDismiss) {
+                LOGGER.debug("Ignore etag check, meeting response or dismiss");
             } else if ("*".equals(noneMatch) && !Settings.getBooleanProperty("davmail.ignoreNoneMatchStar", true)) {
                 // create requested
                 //noinspection VariableNotUsedInsideIf
