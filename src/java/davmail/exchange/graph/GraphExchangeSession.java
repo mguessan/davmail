@@ -174,7 +174,8 @@ public class GraphExchangeSession extends ExchangeSession {
                             // update using delta sync
                             try {
                                 updateMessageList(folderId, (MessageList) messages);
-                            } catch (HttpResponseException e) {
+                            } catch (IOException e) {
+                                // any failure: discard cached list and fallback to full reload
                                 LOGGER.info("Delta sync update failed for folder " + folderPath, e);
                                 messagesListMap.remove(folderId.id);
                                 messages = null;
@@ -3733,6 +3734,10 @@ public class GraphExchangeSession extends ExchangeSession {
                     ExchangeSession.Message currentMessage = removeMessageFromList(messageList, id);
                     // fetch new message
                     Message newMessage = getMessage(folderId, id);
+                    // incomplete response (buildMessage only logs parsing errors), do not corrupt cached list
+                    if (newMessage.id == null || newMessage.date == null) {
+                        throw new IOException("Invalid response fetching message " + id + " during delta sync");
+                    }
                     // restore imap uid
                     if (currentMessage != null && newMessage.imapUid != currentMessage.imapUid) {
                         LOGGER.debug("Restoring imapUid " + newMessage.imapUid + " -> " + currentMessage.imapUid);
