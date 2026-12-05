@@ -3608,6 +3608,8 @@ public class GraphExchangeSession extends ExchangeSession {
 
         Folder folder = buildFolder(jsonResponse);
         folder.folderPath = folderPath;
+        // ensure folder mailbox is set for shared mailbox folders
+        folder.folderId.mailbox = folderId.mailbox;
 
         return folder;
     }
