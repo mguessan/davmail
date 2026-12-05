@@ -2,7 +2,7 @@ version: '{build}'
 image: Visual Studio 2019
 
 environment:
-  ANT_HOME: C:\ant\apache-ant-1.10.14
+  ANT_VERSION: 1.10.18
   matrix:
   - JAVA_HOME: C:\Program Files\Java\jdk1.8.0
   - JAVA_HOME: C:\Program Files\Java\jdk11
@@ -17,9 +17,9 @@ branches:
 install:
   - ps: |
       Add-Type -AssemblyName System.IO.Compression.FileSystem
-      if (!(Test-Path -Path "C:\ant\apache-ant-1.10.14" )) {
+      if (!(Test-Path -Path "C:\ant\apache-ant-$env:ANT_VERSION" )) {
         (new-object System.Net.WebClient).DownloadFile(
-        'https://dlcdn.apache.org//ant/binaries/apache-ant-1.10.18-bin.zip',
+        "https://archive.apache.org/dist/ant/binaries/apache-ant-$env:ANT_VERSION-bin.zip",
           'C:\ant-bin.zip'
         )
         [System.IO.Compression.ZipFile]::ExtractToDirectory("C:\ant-bin.zip", "C:\ant")
@@ -47,7 +47,8 @@ install:
         (new-object System.Net.WebClient).DownloadFile(
         'https://davmail.sourceforge.net/jacoco.xml', 'C:\projects\davmail\jacoco.xml'
         )
-  - cmd: SET PATH=C:\ant\apache-ant-1.10.14\bin;%JAVA_HOME%\bin;%PATH%
+  - cmd: SET ANT_HOME=C:\ant\apache-ant-%ANT_VERSION%
+  - cmd: SET PATH=%ANT_HOME%\bin;%JAVA_HOME%\bin;%PATH%
   - cmd: set ANT_OPTS=-Dfile.encoding=UTF-8
   - cmd: java -version
   - cmd: ant -version
