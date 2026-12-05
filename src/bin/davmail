@@ -4,8 +4,8 @@
 #
 BASE=$(dirname "$0")
 # set memory and enable DNS expiration
-# BASE_JAVA_OPTS, JAVA_OPTS and CLASSPATH can be overridden
-: "${BASE_JAVA_OPTS:=-Xmx512M -Dsun.net.inetaddr.ttl=60}"
+# DAVMAIL_BASE_JAVA_OPTS, DAVMAIL_JAVA_OPTS and DAVMAIL_CLASSPATH can be overridden
+: "${DAVMAIL_BASE_JAVA_OPTS:=-Xmx512M -Dsun.net.inetaddr.ttl=60}"
 JAVA=java
 
 # Experimental: download Azul JRE FX with command 'davmail azul'
@@ -105,14 +105,14 @@ else
     SWT_CLASSPATH=
 fi
 
-: "${JAVA_OPTS:=$BASE_JAVA_OPTS $JFX_JAVA_OPTS $SWT_JAVA_OPTS}"
+: "${DAVMAIL_JAVA_OPTS:=$DAVMAIL_BASE_JAVA_OPTS $JFX_JAVA_OPTS $SWT_JAVA_OPTS}"
 
 # shellcheck disable=SC2086
 if [ -e "$BASE/davmail.jar" ]; then
     # this is the platform independent package
-    : "${CLASSPATH:=$BASE/davmail.jar:$BASE/lib/*:${SWT_CLASSPATH}:${JFX_CLASSPATH}}"
-    exec "${JAVA}" $JAVA_OPTS -cp "$CLASSPATH" davmail.DavGateway "$@"
+    : "${DAVMAIL_CLASSPATH:=$BASE/davmail.jar:$BASE/lib/*:${SWT_CLASSPATH}:${JFX_CLASSPATH}}"
+    exec "${JAVA}" $DAVMAIL_JAVA_OPTS -cp "$DAVMAIL_CLASSPATH" davmail.DavGateway "$@"
 else
-    : "${CLASSPATH:=/usr/share/davmail/davmail.jar:${SWT_CLASSPATH}:${JFX_CLASSPATH}:/usr/share/davmail/lib/*}"
-    exec "${JAVA}" $JAVA_OPTS -cp "$CLASSPATH" davmail.DavGateway "$@"
+    : "${DAVMAIL_CLASSPATH:=/usr/share/davmail/davmail.jar:${SWT_CLASSPATH}:${JFX_CLASSPATH}:/usr/share/davmail/lib/*}"
+    exec "${JAVA}" $DAVMAIL_JAVA_OPTS -cp "$DAVMAIL_CLASSPATH" davmail.DavGateway "$@"
 fi
