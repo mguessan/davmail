@@ -22,6 +22,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -111,7 +112,7 @@ public class VObject {
 
     protected void handleLine(String line, BufferedReader reader) throws IOException {
         // skip empty lines
-        if (line.length() > 0) {
+        if (!line.isEmpty()) {
             VProperty property = new VProperty(line);
             // inner object
             if ("BEGIN".equals(property.getKey())) {
@@ -182,6 +183,9 @@ public class VObject {
      * @return properties
      */
     public List<VProperty> getProperties() {
+        if (properties == null) {
+            return Collections.emptyList();
+        }
         return properties;
     }
 
