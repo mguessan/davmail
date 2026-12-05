@@ -34,19 +34,21 @@ install:
         [System.IO.Compression.ZipFile]::ExtractToDirectory("C:\openjfx-bin.zip", "C:\openjfx")
       }
   - ps: |
-      Add-Type -AssemblyName System.IO.Compression.FileSystem
-      # not cached: the version is only in the URL, extract and strip the versioned top-level directory
-      (new-object System.Net.WebClient).DownloadFile(
-      'https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-8.4.0.16527.zip',
-        'C:\sonar-scanner-cli.zip'
-      )
-      [System.IO.Compression.ZipFile]::ExtractToDirectory("C:\sonar-scanner-cli.zip", "C:\sonar-scanner-tmp")
-      Move-Item (Get-ChildItem "C:\sonar-scanner-tmp" -Directory | Select-Object -First 1).FullName "C:\sonar-scanner"
+      if (!(Test-Path -Path "C:\sonar-scanner" )) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        # not cached: the version is only in the URL, extract and strip the versioned top-level directory
+        (new-object System.Net.WebClient).DownloadFile(
+        'https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-8.4.0.16527.zip',
+          'C:\sonar-scanner-cli.zip'
+        )
+        [System.IO.Compression.ZipFile]::ExtractToDirectory("C:\sonar-scanner-cli.zip", "C:\sonar-scanner-tmp")
+        Move-Item (Get-ChildItem "C:\sonar-scanner-tmp" -Directory | Select-Object -First 1).FullName "C:\sonar-scanner"
+      }
   - ps: |
       Add-Type -AssemblyName System.IO.Compression.FileSystem
-        (new-object System.Net.WebClient).DownloadFile(
-        'https://davmail.sourceforge.net/jacoco.xml', 'C:\projects\davmail\jacoco.xml'
-        )
+      (new-object System.Net.WebClient).DownloadFile(
+      'https://davmail.sourceforge.net/jacoco.xml', 'C:\projects\davmail\jacoco.xml'
+      )
   - cmd: SET ANT_HOME=C:\ant\apache-ant-%ANT_VERSION%
   - cmd: SET PATH=%ANT_HOME%\bin;%JAVA_HOME%\bin;%PATH%
   - cmd: set ANT_OPTS=-Dfile.encoding=UTF-8
@@ -63,6 +65,7 @@ test: false
 cache:
 - C:\ant
 - C:\openjfx
+- C:\sonar-scanner
 artifacts:
   # match both trunk layout (dist/*) and release layout (dist/<version>/* from ant release)
   - path: dist/**/*.zip
