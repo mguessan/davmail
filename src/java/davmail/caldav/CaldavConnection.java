@@ -231,7 +231,7 @@ public class CaldavConnection extends AbstractConnection {
                 setSocketTimeout(headers.get("keep-alive"));
                 // client requested connection close
                 closed = "close".equals(headers.get("connection"));
-                if ("OPTIONS".equals(command)) {
+                if ("OPTIONS".equals(command) && !headers.containsKey("authorization")) {
                     sendOptions();
                 } else if (!headers.containsKey("authorization")) {
                     sendUnauthorized();
@@ -1334,8 +1334,16 @@ public class CaldavConnection extends AbstractConnection {
      */
     public void sendOptions() throws IOException {
         HashMap<String, String> headers = new HashMap<>();
-        headers.put("Allow", "OPTIONS, PROPFIND, HEAD, GET, REPORT, PROPPATCH, PUT, DELETE, POST");
+        headers.put("Allow", getAllowedMethods(session != null));
         sendHttpResponse(HttpStatus.SC_OK, headers);
+    }
+
+    static String getAllowedMethods(boolean authenticated) {
+        String methods = "OPTIONS, PROPFIND, HEAD, GET, REPORT";
+        if (authenticated) {
+            methods += ", PROPPATCH, PUT, DELETE, POST";
+        }
+        return methods;
     }
 
     /**
