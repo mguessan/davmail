@@ -167,17 +167,27 @@ public class O365Authenticator implements ExchangeAuthenticator {
             return;
         }
 
-        try (
-                HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)
-        ) {
-
-            if (directAdfs) {
-                String code = AdfsOAuthAuthenticator.authenticate(httpClientAdapter, authorizeUri, redirectUri, userid, password);
-                token = O365Token.build(tenantId, clientId, redirectUri, code, password, username);
-                LOGGER.debug("Authenticated username: " + token.getUsername());
-                return;
+        if (directAdfs) {
+            URI callback = AdfsOAuthAuthenticator.registeredCallback(redirectUri);
+            String code = null;
+            if (Settings.getBooleanProperty("davmail.oauth.adfsBrowserMfa") && Settings.isLinux()
+                    && !Settings.getBooleanProperty("davmail.server") && !GraphicsEnvironment.isHeadless()
+                    && !Settings.isDocker() && Settings.isSWTAvailable()
+                    && "https".equalsIgnoreCase(callback.getScheme()) && callback.getHost() != null) {
+                AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(authorizeUri, callback, userid, password);
+                code = AdfsOAuthBrowserSwt.authenticate(signIn);
             }
+            if (code == null) {
+                try (HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)) {
+                    code = AdfsOAuthAuthenticator.authenticate(httpClientAdapter, authorizeUri, redirectUri, userid, password);
+                }
+            }
+            token = O365Token.build(tenantId, clientId, redirectUri, code, password, username);
+            LOGGER.debug("Authenticated username: " + token.getUsername());
+            return;
+        }
 
+        try (HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)) {
             String url = authorizeUri.toString();
             GetRequest getRequest = new GetRequest(authorizeUri);
             String responseBodyAsString = executeFollowRedirect(httpClientAdapter, getRequest);

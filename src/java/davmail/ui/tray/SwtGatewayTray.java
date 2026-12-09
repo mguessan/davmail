@@ -85,11 +85,11 @@ public class SwtGatewayTray implements DavGatewayTrayInterface {
         try {
             if (isReady || isStarting) {
                 // already started or starting, wait for completion if needed
-                while (!isReady) {
+                while (!isReady && error == null) {
                     ready.await();
-                    if (error != null) {
-                        throw error;
-                    }
+                }
+                if (error != null) {
+                    throw error;
                 }
                 return;
             }
@@ -141,11 +141,11 @@ public class SwtGatewayTray implements DavGatewayTrayInterface {
             };
             swtThread.start();
 
-            while (!isReady) {
+            while (!isReady && error == null) {
                 ready.await();
-                if (error != null) {
-                    throw error;
-                }
+            }
+            if (error != null) {
+                throw error;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

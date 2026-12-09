@@ -86,6 +86,15 @@ davmail.smtpPort=1025
 #davmail.oauth.redirectUri=https://localhost/common/oauth2/nativeclient
 #davmail.oauth.tenantId=common
 
+# Optional MFA window for direct AD FS sign-in in O365Transparent mode.
+# Requires a Linux desktop with SWT WebKitGTK and a registered HTTPS redirect URI.
+# WebKitGTK uses the desktop's network and certificate trust settings,
+# including certificate exceptions accepted in SWT browser windows.
+# DavMail uses its built-in HTTPS sign-in if SWT ignores TLS errors
+# (org.eclipse.swt.internal.webkitgtk.ignoretlserrors=true).
+# External MFA navigation requires AD FS to load a same-origin page after the password POST.
+#davmail.oauth.adfsBrowserMfa=false
+
 # On windows with SWT Webview2 embedded browser, allow using primary account single sign on
 #davmail.oauth.allowSingleSignOnUsingOSPrimaryAccount=true
 
