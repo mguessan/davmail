@@ -62,10 +62,18 @@ public class O365Authenticator implements ExchangeAuthenticator {
     private String password;
     private O365Token token;
 
+    static String oauthEndpointPath(String tenantId, boolean oidc) {
+        // AD FS serves both protocols from the same unversioned endpoints.
+        return "/" + tenantId + (oidc && !AdfsOAuthAuthenticator.isAdfsTenant(tenantId) ? "/oauth2/v2.0/" : "/oauth2/");
+    }
+
     public static String buildAuthorizeUrl(String tenantId, String clientId, String redirectUri, String username) throws IOException {
         URI uri;
         try {
+            boolean graph = Settings.isGraphEnabled();
+            boolean oidc = Settings.getBooleanProperty("davmail.enableOidc", graph);
             URIBuilder uriBuilder = new URIBuilder(Settings.getO365LoginUrl())
+                    .setPath(oauthEndpointPath(tenantId, oidc) + "authorize")
                     .addParameter("client_id", clientId)
                     .addParameter("response_type", "code")
                     .addParameter("redirect_uri", redirectUri)
@@ -75,27 +83,29 @@ public class O365Authenticator implements ExchangeAuthenticator {
             // force consent
             //uriBuilder.addParameter("prompt", "consent");
 
-            if (Settings.isGraphEnabled()) {
+            if (AdfsOAuthAuthenticator.isAdfsTenant(tenantId)) {
+                String resource = graph ? Settings.getGraphUrl() : Settings.getOutlookUrl();
+                uriBuilder.addParameter("resource", resource);
+                if (oidc) {
+                    uriBuilder.addParameter("scope", AdfsOAuthAuthenticator.getScope(resource, graph));
+                }
+            } else if (graph) {
                 // Graph backend
                 // default to v2.0 OIDC endpoint
-                if (Settings.getBooleanProperty("davmail.enableOidc", true)) {
+                if (oidc) {
                     // OIDC compliant, use this with default DavMail clientId, requires admin consent
-                    uriBuilder.setPath("/" + tenantId + "/oauth2/v2.0/authorize")
-                            .addParameter("scope", Settings.getOauthScope());
+                    uriBuilder.addParameter("scope", Settings.getOauthScope());
                 } else {
                     // Outlook desktop can work with classic resource based endpoint for authorization
                     // on graph endpoint default scopes are AuditLog.Create Calendar.ReadWrite Calendars.Read.Shared Calendars.ReadWrite Contacts.ReadWrite DataLossPreventionPolicy.Evaluate Directory.AccessAsUser.All Directory.Read.All Files.Read Files.Read.All Files.ReadWrite.All FileStorageContainer.Selected Group.Read.All Group.ReadWrite.All InformationProtectionPolicy.Read Mail.ReadWrite Mail.Send Notes.Create Organization.Read.All People.Read People.Read.All Printer.Read.All PrinterShare.ReadBasic.All PrintJob.Create PrintJob.ReadWriteBasic Reports.Read.All SensitiveInfoType.Detect SensitiveInfoType.Read.All SensitivityLabel.Evaluate Tasks.ReadWrite TeamMember.ReadWrite.All TeamsTab.ReadWriteForChat User.Read.All User.ReadBasic.All User.ReadWrite Users.Read
-                    uriBuilder.setPath("/" + tenantId + "/oauth2/authorize")
-                            .addParameter("resource", Settings.getGraphUrl());
+                    uriBuilder.addParameter("resource", Settings.getGraphUrl());
                 }
-            } else if (Settings.getBooleanProperty("davmail.enableOidc")) {
+            } else if (oidc) {
                 // switch to OIDC endpoint in EWS mode
-                uriBuilder.setPath("/" + tenantId + "/oauth2/v2.0/authorize")
-                        .addParameter("scope", Settings.getProperty("davmail.oauth.scope", "openid profile offline_access " + Settings.getOutlookUrl() + "/EWS.AccessAsUser.All"));
+                uriBuilder.addParameter("scope", Settings.getProperty("davmail.oauth.scope", "openid profile offline_access " + Settings.getOutlookUrl() + "/EWS.AccessAsUser.All"));
             } else {
                 // Default endpoint for EWS, scopes defined on application
-                uriBuilder.setPath("/" + tenantId + "/oauth2/authorize")
-                        .addParameter("resource", Settings.getOutlookUrl());
+                uriBuilder.addParameter("resource", Settings.getOutlookUrl());
             }
 
             uri = uriBuilder.build();
@@ -145,19 +155,41 @@ public class O365Authenticator implements ExchangeAuthenticator {
         // company tenantId or common
         tenantId = Settings.getProperty("davmail.oauth.tenantId", "common");
 
+        boolean directAdfs = AdfsOAuthAuthenticator.isAdfsTenant(tenantId);
+        URI authorizeUri = URI.create(buildAuthorizeUrl(tenantId, clientId, redirectUri, username));
+        if (directAdfs) {
+            AdfsOAuthAuthenticator.checkLoginOrigin(authorizeUri);
+        }
+
         // first try to load stored token
-        token = O365Token.load(tenantId, clientId, redirectUri, username, password);
+        token = O365Token.load(tenantId, clientId, redirectUri, username, password, directAdfs);
         if (token != null) {
             return;
         }
 
-        String url = O365Authenticator.buildAuthorizeUrl(tenantId, clientId, redirectUri, username);
+        if (directAdfs) {
+            URI callback = AdfsOAuthAuthenticator.registeredCallback(redirectUri);
+            String code = null;
+            if (Settings.getBooleanProperty("davmail.oauth.adfsBrowserMfa") && Settings.isLinux()
+                    && !Settings.getBooleanProperty("davmail.server") && !GraphicsEnvironment.isHeadless()
+                    && !Settings.isDocker()
+                    && "https".equalsIgnoreCase(callback.getScheme()) && callback.getHost() != null) {
+                AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(authorizeUri, callback, userid, password);
+                code = AdfsOAuthBrowserGtk.authenticate(signIn);
+            }
+            if (code == null) {
+                try (HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)) {
+                    code = AdfsOAuthAuthenticator.authenticate(httpClientAdapter, authorizeUri, redirectUri, userid, password);
+                }
+            }
+            token = O365Token.build(tenantId, clientId, redirectUri, code, password, username);
+            LOGGER.debug("Authenticated username: " + token.getUsername());
+            return;
+        }
 
-        try (
-                HttpClientAdapter httpClientAdapter = new HttpClientAdapter(url, userid, password)
-        ) {
-
-            GetRequest getRequest = new GetRequest(url);
+        try (HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)) {
+            String url = authorizeUri.toString();
+            GetRequest getRequest = new GetRequest(authorizeUri);
             String responseBodyAsString = executeFollowRedirect(httpClientAdapter, getRequest);
             String code;
             if (!responseBodyAsString.contains("Config=") && responseBodyAsString.contains("ServerData =")) {
@@ -269,19 +301,21 @@ public class O365Authenticator implements ExchangeAuthenticator {
                     }
                 }
             }
-            LOGGER.debug("Authentication Code: " + code);
-
-            token = O365Token.build(tenantId, clientId, redirectUri, code, password);
-
-            LOGGER.debug("Authenticated username: " + token.getUsername());
-            if (!username.equalsIgnoreCase(token.getUsername())) {
-                throw new IOException("Authenticated username " + token.getUsername() + " does not match " + username);
-            }
+            completeAuthentication(clientId, redirectUri, code);
 
         } catch (JSONException e) {
             throw new IOException(e + " " + e.getMessage());
         }
 
+    }
+
+    private void completeAuthentication(String clientId, String redirectUri, String code) throws IOException {
+        token = O365Token.build(tenantId, clientId, redirectUri, code, password);
+
+        LOGGER.debug("Authenticated username: " + token.getUsername());
+        if (!username.equalsIgnoreCase(token.getUsername())) {
+            throw new IOException("Authenticated username " + token.getUsername() + " does not match " + username);
+        }
     }
 
     private void checkConfigErrors(JSONObject config) throws DavMailAuthenticationException {
