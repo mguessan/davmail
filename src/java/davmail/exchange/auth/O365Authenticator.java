@@ -172,10 +172,10 @@ public class O365Authenticator implements ExchangeAuthenticator {
             String code = null;
             if (Settings.getBooleanProperty("davmail.oauth.adfsBrowserMfa") && Settings.isLinux()
                     && !Settings.getBooleanProperty("davmail.server") && !GraphicsEnvironment.isHeadless()
-                    && !Settings.isDocker() && Settings.isSWTAvailable()
+                    && !Settings.isDocker()
                     && "https".equalsIgnoreCase(callback.getScheme()) && callback.getHost() != null) {
                 AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(authorizeUri, callback, userid, password);
-                code = AdfsOAuthBrowserSwt.authenticate(signIn);
+                code = AdfsOAuthBrowserGtk.authenticate(signIn);
             }
             if (code == null) {
                 try (HttpClientAdapter httpClientAdapter = new HttpClientAdapter(authorizeUri, userid, password)) {

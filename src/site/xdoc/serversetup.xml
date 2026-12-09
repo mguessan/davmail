@@ -87,11 +87,11 @@ davmail.smtpPort=1025
 #davmail.oauth.tenantId=common
 
 # Optional MFA window for direct AD FS sign-in in O365Transparent mode.
-# Requires a Linux desktop with SWT WebKitGTK and a registered HTTPS redirect URI.
-# WebKitGTK uses the desktop's network and certificate trust settings,
-# including certificate exceptions accepted in SWT browser windows.
-# DavMail uses its built-in HTTPS sign-in if SWT ignores TLS errors
-# (org.eclipse.swt.internal.webkitgtk.ignoretlserrors=true).
+# Requires a Linux desktop, a registered HTTPS redirect URI, and system Python 3
+# with PyGObject, GTK 3 and WebKitGTK 2.40 or later (WebKit2 4.1 bindings).
+# On Debian and Ubuntu, install python3-gi, gir1.2-gtk-3.0 and gir1.2-webkit2-4.1.
+# The browser uses a temporary session and validates TLS using the desktop's certificate trust.
+# DavMail uses its built-in HTTPS sign-in if the browser helper cannot initialize.
 # External MFA navigation requires AD FS to load a same-origin page after the password POST.
 #davmail.oauth.adfsBrowserMfa=false
 

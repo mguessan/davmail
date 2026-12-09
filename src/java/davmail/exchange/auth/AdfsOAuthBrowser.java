@@ -21,7 +21,6 @@ package davmail.exchange.auth;
 
 import davmail.exception.DavMailAuthenticationException;
 import org.apache.http.client.utils.URIBuilder;
-import org.codehaus.jettison.json.JSONObject;
 
 import java.io.IOException;
 import java.net.URI;
@@ -32,53 +31,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
 
 /** One password-backed AD FS authorization in an embedded browser. */
 final class AdfsOAuthBrowser {
-    static final String PASSWORD_BRIDGE = "davmailAdfsCredentials";
     private static final int TIMEOUT_MINUTES = 5;
-    // Evaluate in the top document and resolve the action using the browser's form semantics.
-    // Use the native form submission so the browser keeps its cookies and the server's hidden fields.
-    private static final String PASSWORD_FORM = String.join("\n",
-            "(function (origin, formActionPolicy, capability) {",
-            "  if (window !== window.top || window.location.origin !== origin) return 'absent';",
-            "  var forms = document.forms;",
-            "  for (var i = 0; i < forms.length; i++) {",
-            "    var form = forms[i];",
-            "    if (form.method !== 'post') continue;",
-            "    var user = form.elements.namedItem('UserName');",
-            "    var password = form.elements.namedItem('Password');",
-            "    if (!(user instanceof HTMLInputElement) || !(password instanceof HTMLInputElement)",
-            "        || user.name !== 'UserName' || password.name !== 'Password'",
-            "        || (user.type !== 'text' && user.type !== 'email') || password.type !== 'password'",
-            "        || user.matches(':disabled') || password.matches(':disabled')) continue;",
-            "    var action = new URL(form.action);",
-            "    if (action.origin !== origin || action.username || action.password) return 'unsafe';",
-            "    if (!capability) return 'ready';",
-            "    var policy = document.createElement('meta');",
-            "    policy.httpEquiv = 'Content-Security-Policy';",
-            "    policy.content = formActionPolicy;",
-            "    document.head.appendChild(policy);",
-            "    if (!form.elements.namedItem('AuthMethod')) {",
-            "      var authMethod = document.createElement('input');",
-            "      authMethod.type = 'hidden';",
-            "      authMethod.name = 'AuthMethod';",
-            "      authMethod.value = 'FormsAuthentication';",
-            "      form.appendChild(authMethod);",
-            "    }",
-            "    form.setAttribute('action', action.href);",
-            "    form.setAttribute('target', '_self');",
-            "    if (typeof window." + PASSWORD_BRIDGE + " !== 'function') return 'unavailable';",
-            "    var credentials = window." + PASSWORD_BRIDGE + "(capability, window.location.origin);",
-            "    if (!Array.isArray(credentials) || credentials.length !== 2) return 'unavailable';",
-            "    user.value = credentials[0];",
-            "    password.value = credentials[1];",
-            "    HTMLFormElement.prototype.submit.call(form);",
-            "    return 'submitted';",
-            "  }",
-            "  return 'absent';",
-            "})");
 
     private final URI authorizeUri;
     private final URI callback;
@@ -90,12 +46,10 @@ final class AdfsOAuthBrowser {
     private final String userid;
     private final String password;
 
-    // Browser navigation and evaluation callbacks run on the browser UI thread.
-    private boolean checkingPage;
+    // Browser events are serialized by the helper process connection.
     private boolean submittingPassword;
     private boolean passwordSubmitted;
     private boolean passwordNavigationPending;
-    private String passwordCapability;
     private URI callbackDuringSubmit;
 
     AdfsOAuthBrowser(URI authorizeUri, URI callback, String userid, String password) throws IOException {
@@ -124,6 +78,14 @@ final class AdfsOAuthBrowser {
 
     URI getAuthorizeUri() {
         return authorizeUri;
+    }
+
+    String getOrigin() {
+        return origin;
+    }
+
+    String getFormActionPolicy() {
+        return formActionPolicy;
     }
 
     boolean isFinished() {
@@ -192,57 +154,49 @@ final class AdfsOAuthBrowser {
         return passwordSubmitted;
     }
 
-    Object[] takeCredentials(String topLocation, Object[] arguments) {
-        if (passwordCapability == null || isFinished() || arguments == null || arguments.length != 2
-                || !passwordCapability.equals(arguments[0]) || !origin.equals(arguments[1])
-                || !AdfsOAuthAuthenticator.isTrustedOrigin(authorizeUri, parseLocation(topLocation))) {
-            return null;
-        }
-        passwordCapability = null;
-        return new Object[]{userid, password};
+    boolean canInspectPage(String location) {
+        return !isFinished() && !submittingPassword && !passwordNavigationPending
+                && AdfsOAuthAuthenticator.isTrustedOrigin(authorizeUri, parseLocation(location));
     }
 
-    void documentLoaded(String location, Function<String, Object> evaluate) {
-        if (isFinished() || checkingPage || passwordNavigationPending
-                || !AdfsOAuthAuthenticator.isTrustedOrigin(authorizeUri, parseLocation(location))) {
-            return;
+    String[] inspectPasswordForm(String location, String status) {
+        if (!canInspectPage(location)) {
+            return null;
         }
-        checkingPage = true;
-        try {
-            Object form = evaluate.apply(passwordFormScript(null));
-            if ("unsafe".equals(form)) {
-                fail("AD FS did not provide a valid password form action on the configured HTTPS login origin.");
-            } else if ("ready".equals(form) && !isFinished()) {
+        switch (status) {
+            case "ready":
                 if (passwordSubmitted) {
                     fail("AD FS returned to the password form after sign-in. Check your mail-client password.");
-                    return;
+                    return null;
                 }
                 submittingPassword = true;
                 passwordNavigationPending = true;
-                // SWT can print the evaluated source on timeout. Pass only a one-use capability.
-                passwordCapability = UUID.randomUUID().toString();
-                Object submission = evaluate.apply(passwordFormScript(passwordCapability));
-                if ("unavailable".equals(submission)) {
-                    fail("DavMail could not deliver credentials to the AD FS password form.");
-                    return;
-                }
-                if (!"submitted".equals(submission) || passwordCapability != null) {
-                    fail("The AD FS password form changed before DavMail could submit it.");
-                    return;
-                }
-                passwordSubmitted = true;
-                if (callbackDuringSubmit != null) {
-                    finishCallback(callbackDuringSubmit);
-                }
-            }
-        } catch (RuntimeException e) {
-            // Browser script exceptions can include the script or the current URL.
-            fail("DavMail could not read or submit the AD FS password form.");
-        } finally {
-            passwordCapability = null;
-            submittingPassword = false;
+                return new String[]{userid, password};
+            case "unsafe":
+                fail("AD FS did not provide a valid password form action on the configured HTTPS login origin.");
+                break;
+            case "absent":
+                break;
+            default:
+                fail("DavMail could not read the AD FS password form.");
+                break;
+        }
+        return null;
+    }
+
+    void passwordSubmissionFinished(String status) {
+        if (isFinished()) {
+            return;
+        }
+        if (!submittingPassword || !"submitted".equals(status)) {
+            fail("The AD FS password form changed before DavMail could submit it.");
+            return;
+        }
+        submittingPassword = false;
+        passwordSubmitted = true;
+        if (callbackDuringSubmit != null) {
+            finishCallback(callbackDuringSubmit);
             callbackDuringSubmit = null;
-            checkingPage = false;
         }
     }
 
@@ -256,15 +210,6 @@ final class AdfsOAuthBrowser {
         } catch (DavMailAuthenticationException e) {
             result.completeExceptionally(e);
         }
-    }
-
-    private String passwordFormScript(String capability) {
-        return "return " + PASSWORD_FORM + "(" + jsString(origin) + ", "
-                + jsString(formActionPolicy) + ", " + (capability == null ? "null" : jsString(capability)) + ");";
-    }
-
-    private static String jsString(String value) {
-        return JSONObject.quote(value, false);
     }
 
     private static String httpsOrigin(URI uri) {
