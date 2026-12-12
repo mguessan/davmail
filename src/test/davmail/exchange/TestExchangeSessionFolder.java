@@ -19,6 +19,7 @@
 package davmail.exchange;
 
 import davmail.Settings;
+import davmail.exchange.graph.GraphExchangeSession;
 
 import javax.mail.MessagingException;
 import java.io.IOException;
@@ -54,7 +55,7 @@ public class TestExchangeSessionFolder extends AbstractExchangeSessionTestCase {
         session.deleteFolder("test/subfolder");
     }
 
-    public void testUpdateFolder() throws IOException {
+    public void testUpdateFolder() {
         // TODO: implement
     }
 
@@ -69,7 +70,6 @@ public class TestExchangeSessionFolder extends AbstractExchangeSessionTestCase {
 
     public void testCalendarFolder() throws IOException {
         String folderPath = "calendar/testcalendar";
-        session.deleteFolder("testcalendar");
         session.deleteFolder(folderPath);
         session.createCalendarFolder(folderPath, null);
         ExchangeSession.Folder folder = session.getFolder(folderPath);
@@ -78,7 +78,7 @@ public class TestExchangeSessionFolder extends AbstractExchangeSessionTestCase {
         session.deleteFolder(folderPath);
     }
 
-    public void testContactFolder() throws IOException {
+    public void testContactFolder() {
         try {
             String folderName = "contacts/testcontact";
             session.deleteFolder(folderName);
@@ -89,7 +89,7 @@ public class TestExchangeSessionFolder extends AbstractExchangeSessionTestCase {
             session.deleteFolder(folderName);
         } catch (IOException e) {
             // O365 does not accept contact folder delete over graph
-            assertEquals("ErrorCannotDeleteObject Object cannot be deleted.", e.getMessage());
+            assertEquals("status code: 403, reason phrase: ErrorCannotDeleteObject Object cannot be deleted.", e.getMessage());
         }
     }
 
@@ -142,6 +142,40 @@ public class TestExchangeSessionFolder extends AbstractExchangeSessionTestCase {
         session.createMessageFolder(folderName);
         ExchangeSession.Folder folder = session.getFolder(folderName);
         assertEquals(folderName, folder.displayName);
+    }
+
+    public void testCreateQuotedFolder() throws IOException {
+        String folderName = "c'est un test";
+        session.deleteFolder(folderName);
+        session.createMessageFolder(folderName);
+        ExchangeSession.Folder folder = session.getFolder(folderName);
+        assertEquals(folderName, folder.displayName);
+    }
+
+    public void testGetDeletedItemsFolder() throws IOException {
+        ExchangeSession.Folder folder = session.getFolder(ExchangeSession.TRASH);
+        assertNotNull(folder);
+    }
+
+    public void testGetJunkFolder() throws IOException {
+        ExchangeSession.Folder folder = session.getFolder(ExchangeSession.JUNK);
+        assertNotNull(folder);
+    }
+
+    public void testGetArchive() throws IOException {
+        ExchangeSession.Folder folder = session.internalGetFolder(ExchangeSession.ARCHIVE);
+        assertNotNull(folder);
+    }
+
+
+    public void testGetRootArchive() throws IOException {
+        try {
+            ExchangeSession.Folder folder = session.internalGetFolder("/archive");
+            assertNotNull(folder);
+        } catch (UnsupportedOperationException e) {
+            // expected, Archive not yet supported by Microsoft over graph
+            assertTrue(session instanceof GraphExchangeSession);
+        }
     }
 
 }
