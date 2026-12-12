@@ -3993,32 +3993,31 @@ public class GraphExchangeSession extends ExchangeSession {
 
     @Override
     public int createFolder(String folderPath, String folderClass, Map<String, String> properties) throws IOException {
+        FolderId parentFolderId;
+        String folderName;
+        if (folderPath.contains("/")) {
+            String parentFolderPath = folderPath.substring(0, folderPath.lastIndexOf('/'));
+            parentFolderId = getFolderId(parentFolderPath);
+            folderName = StringUtil.decodeFolderName(folderPath.substring(folderPath.lastIndexOf('/') + 1));
+        } else {
+            parentFolderId = getFolderId("");
+            folderName = StringUtil.decodeFolderName(folderPath);
+        }
+
         if (FolderId.IPF_APPOINTMENT.equals(folderClass) && folderPath.startsWith("calendar/")) {
-            // calendars/calendarName
-            String calendarName = folderPath.substring(folderPath.indexOf('/') + 1);
             // create calendar
             try {
                 executeJsonRequest(new GraphRequestBuilder()
                         .setMethod(HttpPost.METHOD_NAME)
-                        // TODO mailbox?
-                        //.setMailbox("")
+                        .setMailbox(parentFolderId.mailbox)
                         .setObjectType("calendars")
-                        .setJsonBody(new JSONObject().put("name", calendarName)));
+                        .setVersion("v1.0") // does not work over beta endpoint
+                        .setJsonBody(new JSONObject().put("name", folderName)));
 
             } catch (JSONException e) {
                 throw new IOException(e);
             }
         } else {
-            FolderId parentFolderId;
-            String folderName;
-            if (folderPath.contains("/")) {
-                String parentFolderPath = folderPath.substring(0, folderPath.lastIndexOf('/'));
-                parentFolderId = getFolderId(parentFolderPath);
-                folderName = StringUtil.decodeFolderName(folderPath.substring(folderPath.lastIndexOf('/') + 1));
-            } else {
-                parentFolderId = getFolderId("");
-                folderName = StringUtil.decodeFolderName(folderPath);
-            }
 
             try {
                 String objectType = "mailFolders";
@@ -4052,11 +4051,10 @@ public class GraphExchangeSession extends ExchangeSession {
     public void deleteFolder(String folderPath) throws IOException {
         FolderId folderId = getFolderIdIfExists(folderPath);
         if (folderPath.startsWith("calendar/")) {
-            // TODO shared mailboxes
             if (folderId != null) {
                 executeJsonRequest(new GraphRequestBuilder()
                         .setMethod(HttpDelete.METHOD_NAME)
-                        //.setMailbox()
+                        .setMailbox(folderId.mailbox)
                         .setObjectType("calendars")
                         .setObjectId(folderId.id));
             }
