@@ -3851,6 +3851,10 @@ public class GraphExchangeSession extends ExchangeSession {
         } else if (isSubFolderOf(folderPath, UNSENT)) {
             currentFolderId = new FolderId(mailbox, WellKnownFolderName.outbox);
             folderNames = folderPath.substring(UNSENT.length()).split("/");
+        } else if (isSubFolderOf(folderPath, ARCHIVE)) {
+            // mailbox Archive folder (not the /archive root): displayName may be localized, use well-known name
+            currentFolderId = getWellKnownFolderId(mailbox, WellKnownFolderName.archive);
+            folderNames = folderPath.substring(ARCHIVE.length()).split("/");
         } else {
             currentFolderId = getWellKnownFolderId(mailbox, WellKnownFolderName.msgfolderroot);
             folderNames = folderPath.split("/");
