@@ -653,7 +653,7 @@ public class GraphExchangeSession extends ExchangeSession {
                     if (location != null
                             && "conferenceRoom".equals(location.optString("locationType"))
                             && (address.equalsIgnoreCase(location.optString("uniqueId"))
-                                || address.equalsIgnoreCase(location.optString("locationUri")))) {
+                            || address.equalsIgnoreCase(location.optString("locationUri")))) {
                         return true;
                     }
                 }
@@ -1510,7 +1510,7 @@ public class GraphExchangeSession extends ExchangeSession {
     /**
      * Override isExpired check with a lightweight Graph request.
      * The session is expired if the http client is closed or the token check fails,
-     * network level errors are rethrown to avoid reauthentication.
+     * network level errors and server errors are rethrown to avoid reauthentication.
      *
      * @return true if the session expired
      * @throws IOException on network error
@@ -1525,7 +1525,7 @@ public class GraphExchangeSession extends ExchangeSession {
         try {
             checkToken();
         } catch (UnknownHostException | NoRouteToHostException |
-                 SocketTimeoutException | SSLException exc) {
+                 SocketTimeoutException | SSLException | HttpServerErrorException exc) {
             throw exc;
         } catch (IOException e) {
             isExpired = true;
