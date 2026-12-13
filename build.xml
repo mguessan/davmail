@@ -1,6 +1,6 @@
 <project name="DavMail" default="dist" basedir=".">
     <property file="user.properties"/>
-    <property name="version" value="7.1.0"/>
+    <property name="version" value="7.2.0"/>
 
     <condition property="is.winrun4j">
         <available file="lib/winrun4j-0.4.5.jar"/>
@@ -578,7 +578,8 @@
     </target>
 
     <target name="download-jre" unless="is.windows">
-        <get src="https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-fx-jdk25.0.5.1-win_x64.zip"
+        <!-- can't use windows jlink on non windows build platform, use standard jre -->
+        <get src="https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-fx-jre25.0.5.1-win_x64.zip"
              dest="dist/jrefx.zip"
         />
         <unzip src="dist/jrefx.zip" dest="dist/jre">

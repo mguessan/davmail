@@ -4,7 +4,7 @@
 Summary: A POP/IMAP/SMTP/Caldav/Carddav/LDAP gateway for Microsoft Exchange
 Name: davmail
 URL: https://davmail.sourceforge.net
-Version: 7.1.0
+Version: 7.2.0
 Release: 1%{?dist}
 License: GPL-2.0+
 Group: Productivity/Networking/Email/Utilities
@@ -271,5 +271,5 @@ fi
 %attr(0775,davmail,davmail) %{_localstatedir}/lib/davmail
 
 %changelog
-* Sat Oct 17 2026 Mickael Guessant <mguessan@free.fr>
-- update to 7.1.0
+* Sun Dec 13 2026 Mickael Guessant <mguessan@free.fr>
+- update to 7.2.0

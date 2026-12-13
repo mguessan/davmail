@@ -1,3 +1,132 @@
+## DavMail 7.2.0 2026-12-13
+Maintenance release focused on Graph API reliability, IMAP compliance and CalDAV/CardDAV improvements.
+Fixed duplicate message creation and delta sync recovery over Graph, added a failover to clear the draft flag on imported messages, and improved meeting response and showAs handling.
+IMAP now supports RFC 6851 COPYUID (davmail.imapEnableCopyUid), avoids full downloads on header fetch, preserves raw header bytes and reports ARCHIVE as a special folder.
+Added multiple contacts folders support for CardDAV, a davmail.caldavContextPath setting for reverse proxy deployments, and updated timezone mappings.
+Improved O365 device code authentication, ExchangeSessionFactory concurrency and shutdown handling, Linux launcher (Flatpak, Arch SWT, DAVMAIL_* overrides), and refreshed dependencies and documentation.
+
+### Graph
+- Graph: fix for https://github.com/mguessan/davmail/issues/571, avoid creating duplicate entries for singleValueExtendedProperties
+- Graph: remove http status 500 INTERNAL_SERVER_ERROR from retry logic
+- Graph: fix for https://github.com/mguessan/davmail/issues/574 when delta sync is active, skip the ctag/count check and use delta sync directly
+- Graph: create a dedicated exception HttpMethodNotAllowedException for SC_METHOD_NOT_ALLOWED
+- Graph: failover for complex non-draft message append, move to target folder without trying to erase the draft flag
+- Graph: implement failover to clear draft flag based on Fast Transfer Stream, see https://glenscales.substack.com/p/work-around-for-importing-mime-messages, fix for https://github.com/mguessan/davmail/issues/572
+- Graph: fix for https://github.com/mguessan/davmail/issues/575, duplicate messages created due to retry loop
+- Graph: refactor buildMessage to pass folderId
+- Graph: fix regression in SPECIAL folder handling, see https://github.com/mguessan/davmail/issues/566
+- Graph: fix for https://github.com/mguessan/davmail/issues/576 HTML-to-text conversion duplicates nested text in CalDAV event descriptions
+- Graph: improve text conversion fix based on https://github.com/mguessan/davmail/pull/577, add unit tests
+- Graph: fix https://github.com/mguessan/davmail/issues/578, update meeting as attendeed ignores showAs change
+- Graph: additional event update refactoring, convert showAs values properly
+- Graph: exclude recurring events past end date limit based on past delay condition
+- Graph: implement getSupportedTimeZones, supporting method for timezone review/update class
+- Graph: Make sure SC_INTERNAL_SERVER_ERROR 500 error is returned as an HTTP exception
+- Graph: fix for https://github.com/mguessan/davmail/issues/588, 400 Bad Request "Your request can't be completed. The meeting organizer hasn't requested a response.", Skip meeting response if organizer has not requested a response
+- Graph: fix for https://github.com/mguessan/davmail/issues/598 deltaSync does not recover if a JSON with null id is returned
+- Graph: merge https://github.com/mguessan/davmail/pull/593 keep mailbox on folders from internalGetFolder
+- Graph: rethrow HttpServerErrorException in isExpired, Exchange online outage does not mean token expired
+- Graph: fix https://github.com/mguessan/davmail/issues/607 SELECT/STATUS of "Archive" and "Archive/<sub>" fails with "NO Not found" on a localized (German) mailbox
+- Graph: fix calendar folder creation, extend encoding already applied to other folders and force v1.0 endpoint as beta does not work
+
+### O365
+- O365: detect slow_down error code on device code authorization
+- O365: improve Device code authenticator, monitor remaining time before expiration
+
+### CalDAV
+- Caldav: add davmail.caldavContextPath setting to support reverse proxy deployment
+- Caldav: cleanup from audit, get rid of regexp in context path code implementation
+- Caldav: merge https://github.com/mguessan/davmail/pull/580, Add Manitoba Standard Time
+- Caldav: refactor Vtimezone dumper, check all timezone definitions coming from EWS and update static table accordingly for Egypt Standard Time, Middle East Standard Time, Morocco Standard Time, Paraguay Standard Time, West Bank Standard Time
+- Caldav: update timezone mapping for Canada, add Alberta Standard Time and British Columbia Standard Time, mapped to America/Edmonton and America/Vancouver
+- Caldav: Asia/Yerevan should be mapped to Caucasus Standard Time
+- Caldav: fix https://github.com/mguessan/davmail/issues/583, avoid NullPointerException in encodeBase64AsString
+- Caldav: fix for https://github.com/mguessan/davmail/issues/592 own PARTSTAT read from attendee list instead of MyResponseType, accepted meetings show as NEEDS-ACTION
+- Caldav:merge https://github.com/mguessan/davmail/pull/604, Skip attendee status check on dismiss
+- Caldav: cleanup from audit
+
+### CardDAV
+- Cardav: Implement multiple contacts folders support
+- Cardav: adjust appendFolderOrItem for missing ctag/etag on contact folders
+- Carddav: adjust phone field selection logic, see https://github.com/mguessan/davmail/issues/256
+
+### IMAP
+- IMAP: improve logging on IMAP flags update
+- IMAP: ensure messages are immediately removed from message list on delete
+- IMAP: make sure folder information is updated after expunge
+- IMAP: log silent expunge on close
+- IMAP: add ARCHIVE to the list of special folders, in compliance with RFC 6154
+- IMAP: refactor header fetch to fix https://github.com/mguessan/davmail/issues/581, avoid downloading full message when only headers are requested
+- IMAP: merge https://github.com/mguessan/davmail/pull/582 preserve raw header bytes in HEADER.FIELDS responses
+- IMAP: large refactoring to implement RFC 6851 COPYUID response code support, controlled by davmail.imapEnableCopyUid setting, see https://github.com/mguessan/davmail/issues/546
+- IMAP: fix for https://github.com/mguessan/davmail/issues/587, `BODY.PEEK[section.MIME]` returns attachment content instead of MIME headers
+
+### Linux
+- Linux: export internal java modules for interactive authentication and genereteCert
+- Linux: detect Flatpak in launch script
+- Linux: merge https://github.com/mguessan/davmail/pull/589 Find SWT on Arch Linux in the launcher
+- Linux: switch to custom DAVMAIL_BASE_JAVA_OPTS, DAVMAIL_JAVA_OPTS and DAVMAIL_CLASSPATH environment variables for override, to avoid clashes with existing variables, see https://github.com/mguessan/davmail/issues/603
+
+### Security
+- Security: Ensure we package jre with CVE-2026-114938 (Java4shell) fix
+
+### Build
+- Build: update sourceforge frs root readme.md automatically in upload-release target
+- Build: update Sonar ant task to latest version
+- Build: replace org.eclipse with org.eclipse.platform dependencies for SWT, match 4.38 version to remain compatible with java 8
+- Build: add cyclonedx plugin to prepare SBOM generation
+- Build: upgrade jettison to 1.5.7
+- Build: bump commons-codec to 1.23.0
+- Build: bump JUnit to 4.13.2
+- Build: bump commons-logging to 1.3.5
+- Build: bump jackrabbit-webdav to 2.20.17
+- Build: bump woodstox to 6.5.1
+- Build: bump jackrabbit-webdav to 2.20.18
+- Build: exclude winrun4j from dependencies is jar is not available
+- Build: switch from findbugs to spotbugs for static code analysis
+- Build: change spotbugs to Medium
+- Fix https://github.com/mguessan/davmail/issues/584 remove unused commons-collections dependency
+- Build: trigger Appveyor build on release tags, launch ant release instead of and dist
+- Build: switching sonar scanner to new cli version
+- Build: update ant download path
+- Build: switch to ant 1.10.18
+- Build: add test source path to maven pom
+- Build: make sure sonar scanner is cached on appveyor
+
+### Test
+- Test: test cases for FTS failover implementation
+- Test: improve message unit tests
+- Unit test from https://github.com/mguessan/davmail/pull/585, test connection pool shutdown
+- Test: enable additional unit tests in code coverage
+- Test: adjust IMAP unit test to match RFC 3501 header block fix in ImapConnection
+- Test: refactor and simplify quoted folder tests
+- Test: more Graph folders unit tests
+- Test: fix folder management unit tests
+
+### Doc
+- Doc: review and update Kerberos setup instructions
+- Doc: review and update building instructions
+- Doc: add instructions to build Flatpak package locally
+- Doc: review Android setup instructions, rename DavDroid to DAVx5
+- Doc: update screenshots with new DAVx5 UI
+- Doc: review and update advanced configuration settings page
+- Doc: Update Windows setup instructions with explicit winget and SmartScreen bypass instructions
+
+### Enhancements
+- Override add method in MessageList to set messageList automatically on new messages added.
+- NTLM: make HMACMD5 private
+- Refactor ExchangeSessionFactory to better handle concurrent session creation, use CompletableFuture to cover multiple attempts to open an interactive authentication at the same time
+- Refactor ExchangeSessionFactory, do not let InterruptedIOException go to handleNetworkDown, avoid session leak with whitelist
+- Refactor ExchangeSessionFactory, cancel in-progress sessions during shutdown
+- Cleanup from audit
+- Detect and log failed authentication when other sessions exist with a different password
+- Handle closed state in HttpClientAdapter, rethrow IOException instead of IllegalStateException when client is closed
+- Reduce logging on large messages
+- Fix HttpClientAdapter exception handling when HttpClient connection pool is down, see https://github.com/mguessan/davmail/pull/585 and https://github.com/mguessan/davmail/issues/544
+- More token validation refactoring, handle HttpTokenExpiredException specifically
+- Ensure generated certificate is stored in the effective config directory
+
+
 ## DavMail 7.1.0 2026-10-17
 Maintenance release focused on Graph API improvements and network resilience.
 Implemented native people search for GAL, room booking support, and improved recurrence/timezone handling.

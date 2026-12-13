@@ -11,26 +11,28 @@
     <body>
 
         <section name="DavMail RoadMap">
-            <p>Since EWS deprecation by Microsoft in September 2026,
-                focus is on Graph backend completion for current releases.
-                EWS remains available for on prem Exchange and Office 365 tenants where EWSEnabled is forced to true.
+            <p>Graph backend implementation is now complete, in time for ongoing EWS retirement by Microsoft
+                (disabled by default on tenants since September 2026, end of life early 2037).
+                Focus is now on fixes and improvements on Graph, keeping EWS in line as Exchange on prem will
+                still support EWS.
             </p>
             <p>The following section lists the expected new features
                 and enhancements in next DavMail versions.
             </p>
-            <subsection name="7.1.1">
+            <subsection name="7.2.1">
                 <p>
                     <strong>Next minor release</strong>
                 </p>
                 <ul>
-                    <li>Bugfix release, fix reported bugs on new Graph backend</li>
+                    <li>Bugfix release</li>
                 </ul>
             </subsection>
-            <subsection name="7.2.0">
+            <subsection name="7.3.0">
                 <p>
                     <strong>Next major release</strong>
                 </p>
                 <ul>
+                    <li>Evaluate and merge user provided pull requests</li>
                     <li>Review and implement user requested enhancements</li>
                     <li>Deprecate WebDAV backend (not in use since Exchange 2003), remove in 8.0.0</li>
                 </ul>
@@ -40,8 +42,8 @@
                     <strong>Features that may be implemented, but are not yet planned</strong>
                 </p>
                 <ul>
-                    <li>Exhange Online Archive support, pending graph support</li>
-                    <li>Implement Caldav attachments</li>
+                    <li>Exchange Online Archive support, pending graph support</li>
+                    <li>Implement CalDAV attachments</li>
                     <li>Drop Java 8 support</li>
                 </ul>
             </subsection>
