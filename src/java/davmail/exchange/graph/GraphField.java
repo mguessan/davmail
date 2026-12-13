@@ -142,7 +142,11 @@ public class GraphField {
         addFieldMap("bodyPreview");
         addFieldMap("body");
         addFieldMap("end");
-        addFieldMap("exceptionOccurrences");
+        // exceptionOccurrences is a contained navigation property on event and
+        // is documented as requiring both $select and $expand; it is selected
+        // and expanded together. cancelledOccurrences is returned from $select
+        // alone, so it is a plain field.
+        addNavigationFieldMap("exceptionOccurrences");
         addFieldMap("cancelledOccurrences");
         addFieldMap("hasAttachments");
         addFieldMap("isOnlineMeeting");
@@ -296,6 +300,15 @@ public class GraphField {
         addFieldMap(alias, new GraphField(alias));
     }
 
+    /**
+     * Register a contained navigation property that has to be expanded.
+     * Graph returns it only when it is selected and expanded in the same
+     * request, so it ends up in both $select and $expand.
+     */
+    protected static void addNavigationFieldMap(String alias) {
+        addFieldMap(alias, new GraphField(alias, true));
+    }
+
     protected static void addFieldMap(String alias, String graphId) {
         addFieldMap(alias, new GraphField(alias, graphId));
     }
@@ -336,6 +349,7 @@ public class GraphField {
 
 
     private boolean extended = false;
+    private boolean navigation = false;
 
     /**
      * Basic graph field.
@@ -344,6 +358,22 @@ public class GraphField {
     public GraphField(String alias) {
         this.alias = alias;
         this.graphId = alias;
+    }
+
+    /**
+     * Graph field backed by a contained navigation property. Must be requested
+     * via $select and $expand=&lt;name&gt; in the same request, otherwise Graph
+     * omits the collection from the response.
+     * See https://learn.microsoft.com/en-us/graph/api/event-get
+     * ("Expand a series master event") for the documented example.
+     *
+     * @param alias      property alias (also used as the graph property name)
+     * @param navigation must be true; distinguishes this constructor
+     */
+    public GraphField(String alias, boolean navigation) {
+        this.alias = alias;
+        this.graphId = alias;
+        this.navigation = navigation;
     }
 
     public GraphField(String alias, String graphId) {
@@ -465,6 +495,10 @@ public class GraphField {
 
     public boolean isExtended() {
         return extended;
+    }
+
+    public boolean isNavigation() {
+        return navigation;
     }
 
     public String getAlias() {
