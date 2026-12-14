@@ -4,8 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 6.8.x   | :white_check_mark: |
-| < 6.8   | :x:                |
+| 7.2.x   | :white_check_mark: |
+| < 7.2   | :x:                |
 
 ## Reporting a Vulnerability
 
