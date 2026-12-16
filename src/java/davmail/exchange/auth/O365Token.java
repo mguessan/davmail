@@ -33,6 +33,7 @@ import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.log4j.Logger;
+import org.codehaus.jettison.json.JSONArray;
 import org.codehaus.jettison.json.JSONException;
 import org.codehaus.jettison.json.JSONObject;
 
@@ -50,9 +51,11 @@ public class O365Token {
 
     private String clientId;
     private final String tokenUrl;
+    private final boolean adfs;
     private final String password;
     private String redirectUri;
     private String username;
+    private String expectedUsername;
     private String refreshToken;
     private String accessToken;
     private long expiresOn;
@@ -61,15 +64,16 @@ public class O365Token {
         this.clientId = clientId;
         this.redirectUri = redirectUri;
         this.tokenUrl = buildTokenUrl(tenantId);
+        this.adfs = AdfsOAuthAuthenticator.isAdfsTenant(tenantId);
         this.password = password;
     }
 
     public O365Token(String tenantId, String clientId, String redirectUri, String code, String password) throws IOException {
-        this.clientId = clientId;
-        this.redirectUri = redirectUri;
-        this.tokenUrl = buildTokenUrl(tenantId);
-        this.password = password;
+        this(tenantId, clientId, redirectUri, password);
+        exchangeCode(code);
+    }
 
+    private void exchangeCode(String code) throws IOException {
         ArrayList<NameValuePair> parameters = new ArrayList<>();
         parameters.add(new BasicNameValuePair("grant_type", "authorization_code"));
         parameters.add(new BasicNameValuePair("code", code));
@@ -90,6 +94,7 @@ public class O365Token {
     protected O365Token(String tenantId, String clientId, O365DeviceCodeAuthenticator.DeviceCode code, String password) throws IOException {
         this.clientId = clientId;
         this.tokenUrl = buildTokenUrl(tenantId);
+        this.adfs = AdfsOAuthAuthenticator.isAdfsTenant(tenantId);
         this.password = password;
 
         ArrayList<NameValuePair> parameters = new ArrayList<>();
@@ -103,12 +108,8 @@ public class O365Token {
     }
 
     protected String buildTokenUrl(String tenantId) {
-        if (Settings.getBooleanProperty("davmail.enableOidc", Settings.isGraphEnabled())) {
-            // OIDC configuration visible at https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration
-            return Settings.getO365LoginUrl()+"/"+tenantId+"/oauth2/v2.0/token";
-        } else {
-            return Settings.getO365LoginUrl()+"/"+tenantId+"/oauth2/token";
-        }
+        boolean oidc = Settings.getBooleanProperty("davmail.enableOidc", Settings.isGraphEnabled());
+        return Settings.getO365LoginUrl() + O365Authenticator.oauthEndpointPath(tenantId, oidc) + "token";
     }
 
 
@@ -127,14 +128,16 @@ public class O365Token {
                 if (error.equals("authorization_pending"))
                     throw new O365AuthorizationPending();
 
-                if (error.equals("invalid_grant") && Settings.getProperty("davmail.oauth.scope") == null) {
-                    LOGGER.warn("received invalid grant and scope is not set, if this is a live.com account please set davmail.oauth.scope=openid profile offline_access Mail.ReadWrite");
-                    Settings.setProperty("davmail.oauth.scope", "openid profile offline_access Mail.ReadWrite");
-                }
+                if (!adfs && error.equals("invalid_grant")) {
+                    if (Settings.getProperty("davmail.oauth.scope") == null) {
+                        LOGGER.warn("received invalid grant and scope is not set, if this is a live.com account please set davmail.oauth.scope=openid profile offline_access Mail.ReadWrite");
+                        Settings.setProperty("davmail.oauth.scope", "openid profile offline_access Mail.ReadWrite");
+                    }
 
-                if (error.equals("invalid_grant") && "openid profile offline_access Mail.ReadWrite".equals(Settings.getProperty("davmail.oauth.scope"))
-                    && !Settings.isGraphEnabled()) {
-                    LOGGER.warn("received invalid grant and graph is disabled, if this is a live.com account please set davmail.enableGraph=true");
+                    if ("openid profile offline_access Mail.ReadWrite".equals(Settings.getProperty("davmail.oauth.scope"))
+                            && !Settings.isGraphEnabled()) {
+                        LOGGER.warn("received invalid grant and graph is disabled, if this is a live.com account please set davmail.enableGraph=true");
+                    }
                 }
 
                 throw new DavMailAuthenticationException("LOG_MESSAGE", jsonToken.optString("error") + " " + jsonToken.optString("error_description"));
@@ -142,57 +145,18 @@ public class O365Token {
             scope = jsonToken.optString("scope", null);
             LOGGER.debug("Obtained token for scopes: " + scope);
 
+            if (adfs) {
+                setAdfsTokens(jsonToken, scope);
+                return;
+            }
+
             if (Settings.isGraphEnabled() && scope != null && !scope.contains("Mail.ReadWrite")) {
                 throw new DavMailAuthenticationException("LOG_MESSAGE", "Received a token without Mail.ReadWrite for a graph session");
             }
-            // access token expires after one hour
             accessToken = jsonToken.getString("access_token");
-            // precious refresh token
             refreshToken = jsonToken.getString("refresh_token");
-            // expires_on is in second, not millisecond
-            expiresOn = jsonToken.optLong("expires_on") * 1000;
-
-            if (expiresOn > 0) {
-                LOGGER.debug("Access token expires " + new Date(expiresOn));
-            } else {
-                long expiresIn = jsonToken.optLong("expires_in") * 1000;
-                if (expiresIn > 0) {
-                    expiresOn = System.currentTimeMillis()+expiresIn;
-                }
-            }
-
-            // get username from id_token
-            String idToken = jsonToken.optString("id_token");
-            if (idToken != null && idToken.contains(".")) {
-                String decodedJwt = IOUtil.decodeBase64AsString(idToken.substring(idToken.indexOf("."), idToken.lastIndexOf(".")));
-                try {
-                    JSONObject tokenBody = new JSONObject(decodedJwt);
-                    LOGGER.debug("Token: " + tokenBody);
-                    if ("https://login.live.com".equals(tokenBody.optString("iss"))) {
-                        // live.com token
-                        username = tokenBody.optString("email", null);
-                    } else {
-                        username = tokenBody.optString("unique_name", null);
-                        if (username == null) {
-                            username = tokenBody.optString("preferred_username");
-                        }
-                        // detect live.com token
-                        final String liveDotCom = "live.com#";
-                        if (username != null && username.startsWith(liveDotCom)) {
-                            username = username.substring(liveDotCom.length());
-                        }
-                    }
-                } catch (JSONException e) {
-                    LOGGER.warn("Invalid id_token " + e.getMessage(), e);
-                }
-            }
-            // failover: get username from bearer
-            if (username == null && accessToken.contains(".")) {
-                String decodedBearer = IOUtil.decodeBase64AsString(accessToken.substring(accessToken.indexOf('.') + 1, accessToken.lastIndexOf('.')) + "==");
-                JSONObject tokenBody = new JSONObject(decodedBearer);
-                LOGGER.debug("Token: " + tokenBody);
-                username = tokenBody.getString("unique_name");
-            }
+            expiresOn = readTokenExpiry(jsonToken);
+            username = readTokenUsername(readIdTokenClaims(jsonToken.optString("id_token")), accessToken);
 
             // check token compatibility
             if (Settings.isGraphEnabled()) {
@@ -214,6 +178,200 @@ public class O365Token {
         } catch (JSONException e) {
             throw new DavMailException("LOG_MESSAGE", "Exception parsing token "+e.getMessage(), e);
         }
+    }
+
+    private static long readTokenExpiry(JSONObject jsonToken) {
+        // The response reports timestamps and durations in seconds.
+        long expiry = jsonToken.optLong("expires_on") * 1000;
+        if (expiry > 0) {
+            LOGGER.debug("Access token expires " + new Date(expiry));
+        } else {
+            long expiresIn = jsonToken.optLong("expires_in") * 1000;
+            if (expiresIn > 0) {
+                expiry = System.currentTimeMillis() + expiresIn;
+            }
+        }
+        return expiry;
+    }
+
+    private void setAdfsTokens(JSONObject jsonToken, String scope) throws JSONException, DavMailAuthenticationException {
+        String receivedAccessToken = jsonToken.getString("access_token");
+        checkAdfsTokenScope(scope, receivedAccessToken);
+        JSONObject idClaims = readIdTokenClaims(jsonToken.optString("id_token"));
+        String receivedUsername = expectedUsername == null
+                ? readTokenUsername(idClaims, receivedAccessToken)
+                : verifyAdfsUsername(idClaims, receivedAccessToken);
+        boolean keepRefreshToken = refreshToken != null && !refreshToken.isEmpty() && jsonToken.isNull("refresh_token");
+        String receivedRefreshToken = keepRefreshToken ? refreshToken : jsonToken.getString("refresh_token");
+        long receivedExpiry = readTokenExpiry(jsonToken);
+
+        accessToken = receivedAccessToken;
+        refreshToken = receivedRefreshToken;
+        username = receivedUsername;
+        expiresOn = receivedExpiry;
+    }
+
+    private static void checkAdfsTokenScope(String scope, String bearer) throws JSONException, DavMailAuthenticationException {
+        if (scope == null) {
+            return;
+        }
+        if (Settings.isGraphEnabled()) {
+            if (!scope.contains("Mail.ReadWrite") || scope.contains(Settings.getOutlookUrl())) {
+                throw new DavMailAuthenticationException("LOG_MESSAGE", "AD FS did not return a compatible Graph token");
+            }
+            return;
+        }
+
+        // Exchange on-premises can issue EWS permissions in the access token's scp claim.
+        if (!hasAdfsEwsScope(scope) && !(hasOnlyOidcScopes(scope) && bearer.contains(".")
+                && hasAdfsEwsScope(readTokenClaims(bearer).opt("scp")))) {
+            throw new DavMailAuthenticationException("LOG_MESSAGE", "AD FS did not return a token with EWS.AccessAsUser.All");
+        }
+    }
+
+    private static boolean hasAdfsEwsScope(Object scopes) {
+        String resource = Settings.getOutlookUrl();
+        String prefix = resource.endsWith("/") ? resource : resource + "/";
+        if (scopes instanceof String) {
+            for (String scope : ((String) scopes).split("\\s+")) {
+                if (isAdfsEwsScope(scope, prefix)) {
+                    return true;
+                }
+            }
+        } else if (scopes instanceof JSONArray) {
+            JSONArray scopeValues = (JSONArray) scopes;
+            for (int index = 0; index < scopeValues.length(); index++) {
+                Object scope = scopeValues.opt(index);
+                if (scope instanceof String && isAdfsEwsScope((String) scope, prefix)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAdfsEwsScope(String scope, String resourcePrefix) {
+        String permission = "EWS.AccessAsUser.All";
+        return permission.equals(scope) || (scope.startsWith(resourcePrefix)
+                && permission.equals(scope.substring(resourcePrefix.length()).replaceFirst("^/+", "")));
+    }
+
+    private static boolean hasOnlyOidcScopes(String scopes) {
+        for (String scope : scopes.trim().split("\\s+")) {
+            switch (scope) {
+                case "openid":
+                case "profile":
+                case "offline_access":
+                case "email":
+                case "address":
+                case "phone":
+                case "allatclaims":
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private String verifyAdfsUsername(JSONObject idClaims, String bearer) throws JSONException, DavMailAuthenticationException {
+        if (matchesAdfsUsername(idClaims)) {
+            return expectedUsername;
+        }
+        JSONObject accessClaims = bearer.contains(".") ? readTokenClaims(bearer) : null;
+        if (matchesAdfsUsername(accessClaims)) {
+            return expectedUsername;
+        }
+        // A refresh can omit identity claims once this token's mailbox has been verified.
+        if (expectedUsername.equals(username) && !hasAdfsUsername(idClaims) && !hasAdfsUsername(accessClaims)) {
+            return username;
+        }
+        throw new DavMailAuthenticationException("LOG_MESSAGE", "AD FS did not return a username claim matching " + expectedUsername);
+    }
+
+    private boolean matchesAdfsUsername(JSONObject claims) {
+        return claims != null && (expectedUsername.equalsIgnoreCase(firstNonemptyClaim(claims, "unique_name"))
+                || expectedUsername.equalsIgnoreCase(firstNonemptyClaim(claims, "preferred_username"))
+                || expectedUsername.equalsIgnoreCase(firstNonemptyClaim(claims, "upn")));
+    }
+
+    private static boolean hasAdfsUsername(JSONObject claims) {
+        return claims != null && firstNonemptyClaim(claims, "unique_name", "preferred_username", "upn") != null;
+    }
+
+    private static JSONObject readIdTokenClaims(String idToken) {
+        if (idToken != null && idToken.contains(".")) {
+            try {
+                return readTokenClaims(idToken);
+            } catch (JSONException e) {
+                LOGGER.warn("Invalid id_token " + e.getMessage(), e);
+            }
+        }
+        return null;
+    }
+
+    private String readTokenUsername(JSONObject idClaims, String bearer) throws JSONException, DavMailAuthenticationException {
+        String tokenUsername = username;
+        String upn = null;
+        if (idClaims != null) {
+            if (adfs) {
+                String idUsername = firstNonemptyClaim(idClaims, "unique_name", "preferred_username");
+                if (idUsername != null) {
+                    tokenUsername = idUsername;
+                }
+                upn = firstNonemptyClaim(idClaims, "upn");
+            } else if ("https://login.live.com".equals(idClaims.optString("iss"))) {
+                tokenUsername = idClaims.optString("email", null);
+            } else {
+                tokenUsername = idClaims.optString("unique_name", null);
+                if (tokenUsername == null) {
+                    tokenUsername = idClaims.optString("preferred_username");
+                }
+                final String liveDotCom = "live.com#";
+                if (tokenUsername != null && tokenUsername.startsWith(liveDotCom)) {
+                    tokenUsername = tokenUsername.substring(liveDotCom.length());
+                }
+            }
+        }
+        if (tokenUsername == null && bearer.contains(".")) {
+            JSONObject claims = readTokenClaims(bearer);
+            if (adfs) {
+                tokenUsername = firstNonemptyClaim(claims, "unique_name");
+                if (upn == null) {
+                    upn = firstNonemptyClaim(claims, "upn");
+                }
+            } else {
+                tokenUsername = claims.getString("unique_name");
+            }
+        }
+        if (adfs && tokenUsername == null) {
+            if (upn == null) {
+                throw new DavMailAuthenticationException("LOG_MESSAGE", "AD FS did not return a username claim.");
+            }
+            return upn;
+        }
+        return tokenUsername;
+    }
+
+    private static JSONObject readTokenClaims(String token) throws JSONException {
+        int payloadStart = token.indexOf('.') + 1;
+        int payloadEnd = token.lastIndexOf('.');
+        if (payloadEnd <= payloadStart) {
+            throw new JSONException("Invalid JWT payload.");
+        }
+        JSONObject claims = new JSONObject(IOUtil.decodeBase64AsString(token.substring(payloadStart, payloadEnd)));
+        LOGGER.debug("Token: " + claims);
+        return claims;
+    }
+
+    private static String firstNonemptyClaim(JSONObject claims, String... names) {
+        for (String name : names) {
+            Object value = claims.opt(name);
+            if (value instanceof String && !((String) value).isEmpty()) {
+                return (String) value;
+            }
+        }
+        return null;
     }
 
     public void setClientId(String clientId) {
@@ -252,15 +410,15 @@ public class O365Token {
         return refreshToken;
     }
 
-    public void refreshToken() throws IOException {
+    RestRequest buildRefreshRequest() {
         ArrayList<NameValuePair> parameters = new ArrayList<>();
         parameters.add(new BasicNameValuePair("grant_type", "refresh_token"));
         parameters.add(new BasicNameValuePair("refresh_token", refreshToken));
         parameters.add(new BasicNameValuePair("redirect_uri", redirectUri));
         parameters.add(new BasicNameValuePair("client_id", clientId));
 
-        // resource is not relevant over OIDC
-        if (!Settings.getBooleanProperty("davmail.enableOidc", Settings.isGraphEnabled())) {
+        // AD FS uses an explicit resource regardless of whether the request uses OIDC scopes.
+        if (adfs || !Settings.getBooleanProperty("davmail.enableOidc", Settings.isGraphEnabled())) {
             parameters.add(new BasicNameValuePair("resource", Settings.isGraphEnabled() ? Settings.getGraphUrl() : Settings.getOutlookUrl()));
         }
 
@@ -271,8 +429,12 @@ public class O365Token {
             tokenRequest.setRequestHeader("Origin", origin);
         }
 
+        return tokenRequest;
+    }
+
+    public void refreshToken() throws IOException {
         try {
-            executeRequest(tokenRequest);
+            executeRequest(buildRefreshRequest());
         } catch (UnknownHostException e) {
             // unknown host on refresh means network is down
             LOGGER.debug("refresh token failed " + e.getMessage());
@@ -294,7 +456,14 @@ public class O365Token {
     }
 
     static O365Token build(String tenantId, String clientId, String redirectUri, String code, String password) throws IOException {
-        O365Token token = new O365Token(tenantId, clientId, redirectUri, code, password);
+        return build(tenantId, clientId, redirectUri, code, password, null);
+    }
+
+    static O365Token build(String tenantId, String clientId, String redirectUri, String code, String password,
+                           String expectedUsername) throws IOException {
+        O365Token token = new O365Token(tenantId, clientId, redirectUri, password);
+        token.expectedUsername = expectedUsername;
+        token.exchangeCode(code);
         token.persistToken();
         return token;
     }
@@ -306,6 +475,11 @@ public class O365Token {
     }
 
     static O365Token load(String tenantId, String clientId, String redirectUri, String username, String password) throws UnknownHostException {
+        return load(tenantId, clientId, redirectUri, username, password, false);
+    }
+
+    static O365Token load(String tenantId, String clientId, String redirectUri, String username, String password,
+                          boolean verifyUsername) throws UnknownHostException {
         O365Token token = null;
         if (Settings.getBooleanProperty("davmail.oauth.persistToken", true)) {
             String encryptedRefreshToken = Settings.loadRefreshToken(username);
@@ -315,6 +489,9 @@ public class O365Token {
                     refreshToken = decryptToken(encryptedRefreshToken, password);
                     LOGGER.debug("Loaded stored token for " + username);
                     O365Token localToken = new O365Token(tenantId, clientId, redirectUri, password);
+                    if (verifyUsername) {
+                        localToken.expectedUsername = username;
+                    }
 
                     localToken.setRefreshToken(refreshToken);
                     localToken.refreshToken();
