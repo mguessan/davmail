@@ -77,10 +77,7 @@ final class AdfsOAuthAuthenticator {
 
     static String authenticate(HttpClientAdapter client, URI authorizeUri, String redirectUri, String userid, String password) throws IOException {
         checkLoginOrigin(authorizeUri);
-        URI callback = resolve(null, redirectUri, "Invalid davmail.oauth.redirectUri.");
-        if (!callback.isAbsolute() || callback.getRawFragment() != null || callback.getRawUserInfo() != null) {
-            throw failure("Set davmail.oauth.redirectUri to the registered AD FS OAuth callback URI.");
-        }
+        URI callback = registeredCallback(redirectUri);
 
         HttpRequestBase request = new GetRequest(authorizeUri);
         boolean submittedPassword = false;
@@ -96,7 +93,7 @@ final class AdfsOAuthAuthenticator {
                     }
                     URI location = resolve(request.getURI(), header.getValue(), "AD FS returned an invalid sign-in redirect.");
                     if (matchesCallback(callback, location)) {
-                        return readCode(callback, location);
+                        return readCode(callback, location, null);
                     }
                     if (!isTrustedOrigin(authorizeUri, location)) {
                         throw failure("AD FS redirected outside the configured login origin. Check davmail.loginUrl and davmail.oauth.redirectUri.");
@@ -226,8 +223,8 @@ final class AdfsOAuthAuthenticator {
         }
     }
 
-    private static boolean isTrustedOrigin(URI authorizeUri, URI target) {
-        return "https".equalsIgnoreCase(target.getScheme()) && target.getRawUserInfo() == null
+    static boolean isTrustedOrigin(URI authorizeUri, URI target) {
+        return target != null && "https".equalsIgnoreCase(target.getScheme()) && target.getRawUserInfo() == null
                 && target.getHost() != null && target.getHost().equalsIgnoreCase(authorizeUri.getHost())
                 && httpsPort(target) == httpsPort(authorizeUri);
     }
@@ -236,8 +233,16 @@ final class AdfsOAuthAuthenticator {
         return uri.getPort() == -1 ? 443 : uri.getPort();
     }
 
+    static URI registeredCallback(String redirectUri) throws DavMailAuthenticationException {
+        URI callback = resolve(null, redirectUri, "Invalid davmail.oauth.redirectUri.");
+        if (!callback.isAbsolute() || callback.getRawFragment() != null || callback.getRawUserInfo() != null) {
+            throw failure("Set davmail.oauth.redirectUri to the registered AD FS OAuth callback URI.");
+        }
+        return callback;
+    }
+
     private static boolean matchesCallback(URI callback, URI location) {
-        if (!callback.getScheme().equalsIgnoreCase(location.getScheme())) {
+        if (location == null || !callback.getScheme().equalsIgnoreCase(location.getScheme())) {
             return false;
         }
         String host = callback.getHost();
@@ -262,7 +267,21 @@ final class AdfsOAuthAuthenticator {
                 : URLEncodedUtils.parse(address.substring(queryStart + 1), StandardCharsets.UTF_8, '&');
     }
 
-    private static String readCode(URI callback, URI location) throws DavMailAuthenticationException {
+    static boolean hasOAuthResponse(URI location, String state) {
+        if (location == null) {
+            return false;
+        }
+        boolean response = false;
+        boolean stateMatched = false;
+        for (NameValuePair parameter : queryParameters(location)) {
+            String name = parameter.getName();
+            response |= "code".equals(name) || "error".equals(name);
+            stateMatched |= "state".equals(name) && state.equals(parameter.getValue());
+        }
+        return response && stateMatched;
+    }
+
+    static String readCode(URI callback, URI location, String expectedState) throws DavMailAuthenticationException {
         List<NameValuePair> parameters = queryParameters(location);
         for (NameValuePair parameter : queryParameters(callback)) {
             if (!parameters.remove(parameter)) {
@@ -274,7 +293,14 @@ final class AdfsOAuthAuthenticator {
         }
 
         String code = null;
+        boolean stateMatched = false;
         for (NameValuePair parameter : parameters) {
+            if (expectedState != null && "state".equals(parameter.getName())) {
+                if (stateMatched || !expectedState.equals(parameter.getValue())) {
+                    throw failure("AD FS returned an invalid OAuth state.");
+                }
+                stateMatched = true;
+            }
             if ("error".equals(parameter.getName())) {
                 throw failure("AD FS refused authorization. Check your credentials, or use O365Interactive or O365Manual if additional sign-in steps are required.");
             }
@@ -285,13 +311,16 @@ final class AdfsOAuthAuthenticator {
                 code = parameter.getValue();
             }
         }
+        if (expectedState != null && !stateMatched) {
+            throw failure("AD FS returned an invalid OAuth state.");
+        }
         if (code == null) {
             throw failure("AD FS did not return an authorization code in the OAuth callback.");
         }
         return code;
     }
 
-    private static DavMailAuthenticationException failure(String message) {
+    static DavMailAuthenticationException failure(String message) {
         return new DavMailAuthenticationException("LOG_MESSAGE", message);
     }
 }

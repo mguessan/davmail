@@ -31,6 +31,7 @@ import org.apache.http.NameValuePair;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpEntityEnclosingRequestBase;
 import org.apache.http.client.methods.HttpRequestBase;
+import org.apache.http.client.utils.URIBuilder;
 import org.apache.http.client.utils.URLEncodedUtils;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
@@ -44,6 +45,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -514,6 +516,185 @@ public class TestAdfsOAuthAuthenticator extends TestCase {
                 post(LOGIN + "/adfs/oauth2/authorize?step=password", 200,
                         "<form method='post'>Enter your verification code. test-secret</form>"))) {
             assertFailure(client, CALLBACK, "MFA");
+        }
+    }
+
+    public void testDesktopRequiresFreshPasswordAndOAuthState() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        List<NameValuePair> parameters = URLEncodedUtils.parse(signIn.getAuthorizeUri(), StandardCharsets.UTF_8);
+        assertTrue(parameters.contains(new BasicNameValuePair("prompt", "login")));
+        assertNotNull(browserState(signIn));
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        assertBrowserFailure(signIn, "before DavMail submitted the mail-client password");
+    }
+
+    public void testDesktopIgnoresUntrustedDocumentsAndSubmitsOnce() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        for (String untrusted : Arrays.asList("https://other.example.test/adfs/login",
+                "http://adfs.example.test/adfs/login", "https://adfs.example.test:444/adfs/login",
+                "https://user@adfs.example.test/adfs/login")) {
+            assertFalse(signIn.canInspectPage(untrusted));
+            assertNull(signIn.inspectPasswordForm(untrusted, "ready"));
+        }
+
+        submitBrowserPassword(signIn);
+        assertFalse(signIn.canInspectPage(AUTHORIZE.toString()));
+        assertNull(signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready"));
+        signIn.documentCommitted(LOGIN + "/adfs/login");
+        assertTrue(signIn.canInspectPage(LOGIN + "/adfs/login"));
+        assertNull(signIn.inspectPasswordForm(LOGIN + "/adfs/login", "ready"));
+        assertBrowserFailure(signIn, "returned to the password form");
+    }
+
+    public void testDesktopDoesNotSubmitToAnUnsafeFormAction() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        assertNull(signIn.inspectPasswordForm(AUTHORIZE.toString(), "unsafe"));
+        assertBrowserFailure(signIn, "valid password form action");
+    }
+
+    public void testDesktopRejectsOtherOriginsDuringPasswordRedirects() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        submitBrowserPassword(signIn);
+        assertTrue(signIn.allowNavigation(LOGIN + "/adfs/login"));
+        assertFalse(signIn.allowNavigation("https://other.example.test/adfs/login"));
+        assertBrowserFailure(signIn, "redirected the password request outside");
+    }
+
+    public void testDesktopCspLimitsFormActionToLoginAndCallback() throws IOException {
+        String callback = "https://app.example.test:444/oauth;step,callback?destination=app";
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(callback), USERID, PASSWORD);
+        assertEquals("form-action https://adfs.example.test https://app.example.test:444/oauth%3Bstep%2Ccallback",
+                signIn.getFormActionPolicy());
+    }
+
+    public void testDesktopAllowsMfaNavigationAfterCommittedPasswordResponse() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        submitBrowserPassword(signIn);
+        signIn.documentCommitted(LOGIN + "/adfs/mfa");
+        assertTrue(signIn.allowNavigation("https://provider.example.test/mfa"));
+        assertTrue(signIn.allowNavigation(CALLBACK + "-extra?state=" + browserState(signIn)));
+        assertFalse(signIn.isFinished());
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        assertEquals("test+code", signIn.awaitCode());
+    }
+
+    public void testDesktopInterceptsCallbackDuringPasswordSubmission() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        assertNotNull(signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready"));
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        assertFalse(signIn.isFinished());
+        signIn.passwordSubmissionFinished("submitted");
+        assertEquals("test+code", signIn.awaitCode());
+    }
+
+    public void testDesktopMatchesCallbackWithOmittedDefaultHttpsPort() throws IOException {
+        String callback = "https://app.example.test:443/oauth/callback";
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(callback), USERID, PASSWORD);
+        submitBrowserPassword(signIn);
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        assertEquals("test+code", signIn.awaitCode());
+    }
+
+    public void testDesktopMatchesRootCallbackAndPreservesRegisteredUri() throws IOException, URISyntaxException {
+        String callback = "https://app.example.test?destination=app";
+        URI authorize = new URIBuilder(AUTHORIZE).addParameter("redirect_uri", callback).build();
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(authorize, URI.create(callback), USERID, PASSWORD);
+        List<NameValuePair> parameters = URLEncodedUtils.parse(signIn.getAuthorizeUri(), StandardCharsets.UTF_8);
+        assertTrue(parameters.contains(new BasicNameValuePair("redirect_uri", callback)));
+        submitBrowserPassword(signIn);
+        assertFalse(signIn.allowNavigation("https://app.example.test/?destination=app&code=test%2Bcode&state=" + browserState(signIn)));
+        assertEquals("test+code", signIn.awaitCode());
+    }
+
+    public void testDesktopNeverLoadsOAuthResponseAtWrongAddress() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        submitBrowserPassword(signIn);
+        signIn.documentCommitted(LOGIN + "/adfs/mfa");
+        assertFalse(signIn.allowNavigation(CALLBACK + "-extra?code=test-secret&state=" + browserState(signIn)));
+        assertBrowserFailure(signIn, "does not match davmail.oauth.redirectUri");
+    }
+
+    public void testDesktopNeverLoadsMalformedCallback() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        submitBrowserPassword(signIn);
+        signIn.documentCommitted(LOGIN + "/adfs/mfa");
+        assertFalse(signIn.allowNavigation(CALLBACK + "?code=test-secret&state=" + browserState(signIn) + "&extra=%"));
+        assertBrowserFailure(signIn, "invalid browser navigation URL");
+    }
+
+    public void testDesktopRejectsMissingMismatchedAndDuplicatedState() throws IOException {
+        for (String append : Arrays.asList("", "&state=test-secret", "&state=%1$s&state=%1$s")) {
+            AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+            submitBrowserPassword(signIn);
+            String state = String.format(append, browserState(signIn));
+            assertFalse(signIn.allowNavigation(CALLBACK + "?code=test-secret" + state));
+            assertBrowserFailure(signIn, "invalid OAuth state");
+        }
+    }
+
+    public void testDesktopCancellationStopsCredentialDeliveryAndNavigation() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        assertTrue(signIn.canInspectPage(AUTHORIZE.toString()));
+        signIn.fail("Window was closed");
+        assertNull(signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready"));
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        assertBrowserFailure(signIn, "Window was closed");
+    }
+
+    public void testDesktopNeverDeliversCredentialsTwiceDuringSubmission() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        assertTrue(Arrays.equals(new String[]{USERID, PASSWORD},
+                signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready")));
+        signIn.documentCommitted(LOGIN + "/adfs/login");
+        assertFalse(signIn.canInspectPage(LOGIN + "/adfs/login"));
+        assertNull(signIn.inspectPasswordForm(LOGIN + "/adfs/login", "ready"));
+        signIn.passwordSubmissionFinished("submitted");
+        assertTrue(signIn.isPasswordSubmitted());
+    }
+
+    public void testDesktopRequiresSubmissionBeforeAcceptingAnEarlyCallback() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        assertNotNull(signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready"));
+        assertFalse(signIn.allowNavigation(browserCallback(signIn)));
+        signIn.passwordSubmissionFinished("absent");
+        assertFalse(signIn.isPasswordSubmitted());
+        assertBrowserFailure(signIn, "password form changed");
+    }
+
+    public void testDesktopRejectsASubmissionWithoutCredentialDelivery() throws IOException {
+        AdfsOAuthBrowser signIn = new AdfsOAuthBrowser(AUTHORIZE, URI.create(CALLBACK), USERID, PASSWORD);
+        signIn.passwordSubmissionFinished("submitted");
+        assertFalse(signIn.isPasswordSubmitted());
+        assertBrowserFailure(signIn, "password form changed");
+    }
+
+    private static void submitBrowserPassword(AdfsOAuthBrowser signIn) {
+        assertTrue(signIn.canInspectPage(AUTHORIZE.toString()));
+        assertTrue(Arrays.equals(new String[]{USERID, PASSWORD},
+                signIn.inspectPasswordForm(AUTHORIZE.toString(), "ready")));
+        signIn.passwordSubmissionFinished("submitted");
+        assertTrue(signIn.isPasswordSubmitted());
+    }
+
+    private static String browserState(AdfsOAuthBrowser signIn) {
+        return URLEncodedUtils.parse(signIn.getAuthorizeUri(), StandardCharsets.UTF_8).stream()
+                .filter(parameter -> "state".equals(parameter.getName()))
+                .map(NameValuePair::getValue).findFirst().orElse(null);
+    }
+
+    private static String browserCallback(AdfsOAuthBrowser signIn) {
+        return CALLBACK + "?code=test%2Bcode&state=" + browserState(signIn);
+    }
+
+    private static void assertBrowserFailure(AdfsOAuthBrowser signIn, String expectedMessage) throws IOException {
+        assertTrue("The AD FS browser attempt is still in progress", signIn.isFinished());
+        try {
+            signIn.awaitCode();
+            fail("Expected AD FS browser sign-in to fail");
+        } catch (DavMailAuthenticationException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(expectedMessage));
+            assertFalse(e.getMessage().contains("test-secret"));
+            assertFalse(e.getMessage().contains(PASSWORD));
         }
     }
 
