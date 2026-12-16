@@ -457,6 +457,7 @@
             <tarfileset prefix="davmail-src-${version}" dir=".">
                 <include name="**/*"/>
                 <exclude name="build*.log"/>
+                <exclude name="davmail.log*"/>
                 <exclude name="dist/**"/>
                 <exclude name="target/**"/>
                 <exclude name="archive/**"/>
@@ -472,6 +473,7 @@
             <tarfileset prefix="davmail-${version}" dir=".">
                 <include name="**/*"/>
                 <exclude name="build*.log"/>
+                <exclude name="davmail.log*"/>
                 <exclude name="dist/**"/>
                 <exclude name="target/**"/>
                 <exclude name="archive/**"/>
