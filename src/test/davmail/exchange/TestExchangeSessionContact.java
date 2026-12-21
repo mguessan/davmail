@@ -34,6 +34,7 @@ import java.util.UUID;
 
 import static davmail.exchange.ExchangeSession.CONTACT_ATTRIBUTES;
 import static davmail.exchange.ExchangeSession.LOGGER;
+import static org.junit.Assert.assertNotEquals;
 
 /**
  * Test ExchangeSession contact features.
@@ -41,13 +42,12 @@ import static davmail.exchange.ExchangeSession.LOGGER;
 @SuppressWarnings({"UseOfSystemOutOrSystemErr"})
 public class TestExchangeSessionContact extends AbstractExchangeSessionTestCase {
 
-    final static String FOLDER_PATH = "contacts";
+    final static String FOLDER_PATH = "contacts/testcontacts";
     static boolean isFolderCreated = false;
 
     @Override
     public void setUp() throws IOException {
         loadConfig();
-        Settings.setProperty("davmail.mode", "O365Graph");
         super.setUp();
         if (!isFolderCreated) {
             initFolder();
@@ -67,6 +67,9 @@ public class TestExchangeSessionContact extends AbstractExchangeSessionTestCase 
     public void initFolder() throws IOException {
         // recreate an empty folder, does not work over graph
         try {
+            if (!Settings.isGraphEnabled()) {
+                session.deleteFolder(FOLDER_PATH);
+            }
             session.createContactFolder(FOLDER_PATH, null);
             System.out.println("Created folder " + FOLDER_PATH);
         } catch (HttpConflictException e) {
@@ -300,7 +303,7 @@ public class TestExchangeSessionContact extends AbstractExchangeSessionTestCase 
         assertNull(contact.get("spousecn"));
         assertNull(contact.get("keywords"));
 
-        assertFalse("true".equals(contact.get("private")));
+        assertNotEquals("true", contact.get("private"));
 
         assertTrue(contact.get("haspicture") == null || "false".equals(contact.get("haspicture")));
 
@@ -689,6 +692,9 @@ public class TestExchangeSessionContact extends AbstractExchangeSessionTestCase 
         System.out.println(result);
         ExchangeSession.Contact contact = getCurrentContact(itemName);
         assertNull(contact.get("description"));
+        // Graph returns the note as personalNotes, so check that the stored note is erased
+        String personalNotes = contact.get("personalNotes");
+        assertTrue("personalNotes not erased: " + personalNotes, personalNotes == null || personalNotes.isEmpty());
 
         session.deleteItem(FOLDER_PATH, itemName);
     }

@@ -1843,6 +1843,8 @@ public class GraphExchangeSession extends ExchangeSession {
                             && !"msexchangecertificate".equals(entry.getKey()) // not supported over Graph
                             && !"fileas".equals(entry.getKey()) && !"outlookmessageclass".equals(entry.getKey())
                             && !"subject".equals(entry.getKey())
+                            // description is handled with personalNotes over Graph
+                            && !("description".equals(entry.getKey()) && entry.getValue() == null)
                     ) {
                         graphObject.put(entry.getKey(), entry.getValue());
                     }
