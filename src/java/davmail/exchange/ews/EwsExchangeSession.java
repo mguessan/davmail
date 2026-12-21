@@ -2607,14 +2607,19 @@ public class EwsExchangeSession extends ExchangeSession {
 
                     // On an attendee copy, Exchange does not reliably keep the mailbox owner's response
                     // in the attendees collection, MyResponseType holds the actual response
-                    String myResponse = getMyResponse(getItemMethod);
                     String myPartstat = null;
-                    String calendarEmail = null;
-                    if (myResponse != null) {
-                        myPartstat = responseTypeToPartstatMap.get(myResponse);
-                        if (myPartstat != null) {
-                            calendarEmail = getCalendarEmail(folderPath);
+                    if ("Organizer".equals(getItemMethod.getResponseItem().get("MyResponseType"))) {
+                        // calendar owner organizes the event: Exchange has no answer for the organizer in the attendee list
+                        myPartstat = "ACCEPTED";
+                    } else {
+                        String myResponse = getMyResponse(getItemMethod);
+                        if (myResponse != null) {
+                            myPartstat = responseTypeToPartstatMap.get(myResponse);
                         }
+                    }
+                    String calendarEmail = null;
+                    if (myPartstat != null) {
+                        calendarEmail = getCalendarEmail(folderPath);
                     }
 
                     // rebuild attendees from item attendees (includes Resources with cutype)
