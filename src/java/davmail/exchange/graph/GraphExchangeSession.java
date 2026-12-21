@@ -2090,7 +2090,7 @@ public class GraphExchangeSession extends ExchangeSession {
             String photo = get("photo");
             if (photo != null) {
                 // convert image to jpeg
-                byte[] resizedImageBytes = IOUtil.resizeImage(IOUtil.decodeBase64(photo), 90);
+                byte[] resizedImageBytes = IOUtil.resizeImage(IOUtil.decodeBase64(photo), 648);
 
                 // Upload resized image to contact photo endpoint
                 JSONObject jsonResponse = executeJsonRequest(new GraphRequestBuilder()
