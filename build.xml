@@ -68,6 +68,10 @@
         <equals arg1="${file.encoding}" arg2="UTF-8"/>
     </condition>
 
+    <condition property="tests.live.run">
+        <istrue value="${tests.live}"/>
+    </condition>
+
     <target name="check-encoding" unless="is.utf8">
         <fail message="Please force UTF-8 encoding to build Debian package with set ANT_OPTS=-Dfile.encoding=UTF-8"/>
     </target>
@@ -192,7 +196,8 @@
         <taskdef resource="org/jacoco/ant/antlib.xml">
             <classpath>
                 <fileset dir="lib">
-                    <include name="jacocoant-*"/>
+                    <include name="*jacoco*.jar"/>
+                    <include name="*asm*.jar"/>
                 </fileset>
             </classpath>
         </taskdef>
@@ -213,26 +218,28 @@
                     <fileset dir="src/test" includes="davmail/smtp/*.java"/>
                     <fileset dir="src/test" includes="davmail/ldap/*.java"/>
                     <fileset dir="src/test" includes="davmail/imap/*.java"/-->
-                    <!-- Live integration tests (require test.properties + Exchange/O365 server) -->
-                    <fileset dir="src/test" includes="davmail/imap/TestImap.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestExchangeSessionContact.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestO365EWSExchangeSessionContact.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestExchangeSessionCalendar.java"/>
-                    <!-- Standalone unit tests (no server) -->
-                    <fileset dir="src/test" includes="davmail/imap/TestImapTokenizer.java"/>
-                    <fileset dir="src/test" includes="davmail/imap/TestImapHeaderEncoding.java"/>
-                    <fileset dir="src/test" includes="davmail/imap/TestImapMimeSection.java"/>
-                    <fileset dir="src/test" includes="davmail/util/*.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestDoubleDotInputStream.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestICSBufferedReader.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestICSBufferedWriter.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestICSCalendarValidator.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/TestVProperty.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/graph/TestGraphConvertDate.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/graph/TestGraphConvertHtmlToText.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/graph/TestGraphConvertShowAs.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/graph/TestGraphRecurrenceUntil.java"/>
-                    <fileset dir="src/test" includes="davmail/exchange/graph/TestGraphExchangeSessionPoolShutdown.java"/>
+                    <fileset dir="src/test">
+                        <!-- Live integration tests (require test.properties + Exchange/O365 server) -->
+                        <include name="davmail/imap/TestImap.java" if="tests.live.run" />
+                        <include name="davmail/exchange/TestExchangeSessionContact.java" if="tests.live.run" />
+                        <include name="davmail/exchange/TestO365EWSExchangeSessionContact.java" if="tests.live.run" />
+                        <include name="davmail/exchange/TestExchangeSessionCalendar.java" if="tests.live.run" />
+                        <!-- Standalone unit tests (no server) -->
+                        <include name="davmail/imap/TestImapTokenizer.java"/>
+                        <include name="davmail/imap/TestImapHeaderEncoding.java"/>
+                        <include name="davmail/imap/TestImapMimeSection.java"/>
+                        <include name="davmail/util/*.java"/>
+                        <include name="davmail/exchange/TestDoubleDotInputStream.java"/>
+                        <include name="davmail/exchange/TestICSBufferedReader.java"/>
+                        <include name="davmail/exchange/TestICSBufferedWriter.java"/>
+                        <include name="davmail/exchange/TestICSCalendarValidator.java"/>
+                        <include name="davmail/exchange/TestVProperty.java"/>
+                        <include name="davmail/exchange/graph/TestGraphConvertDate.java"/>
+                        <include name="davmail/exchange/graph/TestGraphConvertHtmlToText.java"/>
+                        <include name="davmail/exchange/graph/TestGraphConvertShowAs.java"/>
+                        <include name="davmail/exchange/graph/TestGraphRecurrenceUntil.java"/>
+                        <include name="davmail/exchange/graph/TestGraphExchangeSessionPoolShutdown.java"/>
+                    </fileset>
                 </batchtest>
             </junit>
         </coverage>
