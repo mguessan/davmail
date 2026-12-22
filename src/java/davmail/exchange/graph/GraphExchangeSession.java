@@ -1527,6 +1527,9 @@ public class GraphExchangeSession extends ExchangeSession {
         } catch (UnknownHostException | NoRouteToHostException |
                  SocketTimeoutException | SSLException | HttpServerErrorException exc) {
             throw exc;
+        } catch (HttpServerErrorException exc) {
+            // Graph is unavailable (5xx), the token is not the problem
+            throw exc;
         } catch (IOException e) {
             isExpired = true;
         }
