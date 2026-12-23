@@ -19,6 +19,7 @@
 package davmail.exchange.ews;
 
 import davmail.exchange.XMLStreamUtil;
+import davmail.util.StringUtil;
 
 import javax.xml.stream.XMLStreamReader;
 import java.io.IOException;
@@ -75,7 +76,7 @@ public class GetUserAvailabilityMethod extends EWSMethod {
                 "<t:MailboxData>" +
                 "<t:Email>" +
                 "<t:Address>");
-        writer.write(attendee);
+        writer.write(StringUtil.xmlEncode(attendee));
         writer.write("</t:Address>" +
                 "</t:Email>" +
                 "<t:AttendeeType>Required</t:AttendeeType>" +
