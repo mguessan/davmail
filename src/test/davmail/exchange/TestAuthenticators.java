@@ -50,25 +50,6 @@ public class TestAuthenticators extends AbstractDavMailTestCase {
                 Settings.getProperty("davmail.password"));
     }
 
-    public void testO365ModernAuthenticatorOIDC() throws IOException {
-        Settings.setProperty("davmail.mode", Settings.O365_MODERN);
-        Settings.setProperty("davmail.enableOidc", "true");
-
-        ExchangeSessionFactory.checkConfig();
-        // use normal user password
-        ExchangeSessionFactory.getInstance(Settings.getProperty("davmail.username"),
-                Settings.getProperty("davmail.password"));
-    }
-
-    public void testO365ModernAuthenticatorOIDCLive() throws IOException {
-        Settings.setProperty("davmail.mode", Settings.O365_MODERN);
-        Settings.setProperty("davmail.enableOidc", "true");
-
-        ExchangeSessionFactory.checkConfig();
-        // use normal user password
-        ExchangeSessionFactory.getInstance("mguessan@free.fr","xN0En2hBKUYd8RGahgdk");
-    }
-
     public void testO365InteractiveAuthenticator() throws IOException {
         Settings.setProperty("davmail.mode", Settings.O365_INTERACTIVE);
         ExchangeSessionFactory.checkConfig();
