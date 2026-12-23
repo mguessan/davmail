@@ -75,6 +75,19 @@ public class TestLdap extends AbstractDavMailTestCase {
         SearchControls searchControls = new SearchControls();
         searchControls.setSearchScope(SearchControls.ONELEVEL_SCOPE);
         NamingEnumeration<SearchResult> searchResults = ldapContext.search("ou=people", "(objectclass=*)", searchControls);
+        while (searchResults.hasMore()) {
+            searchResults.next();
+        }
+        searchResults.close();
+    }
+
+    public void testSearchAD() throws NamingException {
+        SearchControls searchControls = new SearchControls();
+        searchControls.setSearchScope(SearchControls.ONELEVEL_SCOPE);
+        NamingEnumeration<SearchResult> searchResults = ldapContext.search("ou=people", "(givenName=F*)", searchControls);
+        while (searchResults.hasMore()) {
+            searchResults.next();
+        }
         searchResults.close();
     }
 
@@ -209,6 +222,17 @@ public class TestLdap extends AbstractDavMailTestCase {
                 "(|(sn=mich*)(mail=mich*)(cn=mich*))", searchControls);
         searchResults.close();
     }
+
+    public void testContainsSearchFilter() throws NamingException {
+        SearchControls searchControls = new SearchControls();
+        searchControls.setSearchScope(SearchControls.ONELEVEL_SCOPE);
+        searchControls.setReturningAttributes(new String[]{"mail", "cn"});
+        NamingEnumeration<SearchResult> searchResults = ldapContext.search("ou=people",
+                "(|(cn=*mich*)(uid=*mich*)(mail=*mich*))"
+                , searchControls);
+        searchResults.close();
+    }
+
 
     public void testLdapDnAuthentication() throws NamingException {
         String dn = new Rdn("uid", Settings.getProperty("davmail.username"))+",ou=people";

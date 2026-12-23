@@ -23,6 +23,9 @@ import davmail.exception.HttpConflictException;
 import davmail.util.IOUtil;
 import org.apache.commons.codec.binary.Base64;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +33,7 @@ import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 
 import static davmail.exchange.ExchangeSession.CONTACT_ATTRIBUTES;
@@ -699,6 +703,52 @@ public class TestExchangeSessionContact extends AbstractExchangeSessionTestCase 
         session.deleteItem(FOLDER_PATH, itemName);
     }
 
+
+    /**
+     * Push a large generated JPEG as contact photo and check the photo is stored and readable.
+     * Random pixel noise keeps the JPEG large, so the upload is not trivially small.
+     */
+    public void testLargeContactPhoto() throws IOException {
+        final int width = 1500;
+        final int height = 2000;
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Random random = new Random(42);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, random.nextInt(0xFFFFFF));
+            }
+        }
+        ByteArrayOutputStream imageStream = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "jpg", imageStream));
+        byte[] imageBytes = imageStream.toByteArray();
+        LOGGER.debug("Generated large contact photo: " + imageBytes.length + " bytes");
+
+        String itemName = UUID.randomUUID() + ".vcf";
+        VCardWriter vCardWriter = new VCardWriter();
+        vCardWriter.startCard();
+        vCardWriter.appendProperty("N", "sn", "givenName", null, null, null);
+        vCardWriter.appendProperty("FN", "large photo");
+        vCardWriter.appendProperty("PHOTO;ENCODING=b;TYPE=JPEG", new String(Base64.encodeBase64(imageBytes)));
+        vCardWriter.endCard();
+
+        ExchangeSession.ItemResult result = session.createOrUpdateContact(FOLDER_PATH, itemName, vCardWriter.toString(), null, null);
+        assertEquals(201, result.status);
+
+        ExchangeSession.Contact contact = getCurrentContact(itemName);
+        assertEquals("true", contact.get("haspicture"));
+
+        ExchangeSession.ContactPhoto photo = session.getContactPhoto(contact);
+        assertNotNull(photo);
+        assertNotNull(photo.content);
+        BufferedImage storedImage = ImageIO.read(new ByteArrayInputStream(Base64.decodeBase64(photo.content)));
+        assertNotNull("stored contact photo is not a readable image", storedImage);
+
+        LOGGER.debug(storedImage.getWidth()+" "+storedImage.getHeight());
+        assertTrue(storedImage.getWidth() <= 648);
+        assertTrue(storedImage.getHeight() <= 648);
+
+        session.deleteItem(FOLDER_PATH, itemName);
+    }
 
     /* Huge contact folder creation
     public void testJohnDoes() throws IOException {

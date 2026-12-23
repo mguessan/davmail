@@ -43,7 +43,6 @@ public class TestExchangeSessionCalendar extends AbstractExchangeSessionTestCase
     @Override
     public void setUp() throws IOException {
         loadConfig();
-        Settings.setProperty("davmail.mode", "O365Graph");
         super.setUp();
     }
 
@@ -63,7 +62,7 @@ public class TestExchangeSessionCalendar extends AbstractExchangeSessionTestCase
             events = session.getAllEvents(folderPath);
             assertNotNull(events);
             for (ExchangeSession.Event event : events) {
-                if (!event.getName().startsWith("TODO.")) {
+                if (Settings.isGraphEnabled() && !event.getName().startsWith("TODO.")) {
                     // make sure we retrieved mimimal information only on events, excluding task items
                     assertNull(event.subject);
                 }
@@ -71,6 +70,29 @@ public class TestExchangeSessionCalendar extends AbstractExchangeSessionTestCase
                 ExchangeSession.Item item = session.getItem(folderPath, event.getName());
                 System.out.println("retrieved "+event.getName());
                 VObject vEvent = new VObject(item.getBody());
+                assertNotNull(vEvent.vObjects);
+                assertTrue(vEvent.vObjects.size() > 1);
+                assertNotNull(vEvent.vObjects.get(1).getProperties("UID"));
+
+                VCalendar vCalendar = new VCalendar(item.getBody(), session.getCalendarEmail(folderPath), session.getVTimezone());
+                vCalendar.fixVCalendar(true);
+
+                System.out.println("fixed event "+vCalendar.toString());
+            }
+        } catch (IOException e) {
+            System.out.println(e.getMessage());
+            throw e;
+        }
+    }
+
+    public void testSearchCalendarEmptyTimeRange() throws IOException {
+        String folderPath = "/users/" + session.getEmail() + "/calendar";
+        List<ExchangeSession.Event> events;
+        try {
+            events = session.searchEvents(folderPath, (String)null, (String)null);
+            assertNotNull(events);
+            for (ExchangeSession.Event event : events) {
+                VObject vEvent = new VObject(event.getBody());
                 assertNotNull(vEvent.vObjects);
                 assertTrue(vEvent.vObjects.size() > 1);
                 assertNotNull(vEvent.vObjects.get(1).getProperties("UID"));
@@ -530,7 +552,10 @@ public class TestExchangeSessionCalendar extends AbstractExchangeSessionTestCase
         try {
             // vTodoOnly search on calendar path
             events = session.searchTasksOnly("/users/" + Settings.getProperty("davmail.shared") + "/calendar");
-            assertEquals(0, events.size());
+            if (Settings.isGraphEnabled()) {
+                // over EWS tasks can be created in calendar
+                assertEquals(0, events.size());
+            }
         } catch (IOException e) {
             System.out.println(e.getMessage());
             throw e;

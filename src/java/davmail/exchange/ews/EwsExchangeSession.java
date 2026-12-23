@@ -2470,6 +2470,7 @@ public class EwsExchangeSession extends ExchangeSession {
                     // Exchange does not always set organizer property properly
                     VProperty organizerProperty = fixOrganizer(getItemMethod, localVCalendar.getFirstVevent());
 
+                    LOGGER.debug("MyResponseType of master event " + itemName + ": " + getItemMethod.getResponseItem().get("MyResponseType"));
                     fixAttendees(getItemMethod, localVCalendar.getFirstVevent());
                     // fix UID and RECURRENCE-ID, broken at least on Exchange 2007
                     List<EWSMethod.Occurrence> occurrences = getItemMethod.getResponseItem().getOccurrences();
@@ -2480,6 +2481,10 @@ public class EwsExchangeSession extends ExchangeSession {
                         localVCalendar.removeModifiedOccurrences();
                         for (EWSMethod.Occurrence occurrence : occurrences) {
                             GetItemMethod getOccurrenceMethod = getOccurrence(occurrence, true);
+                            if (getOccurrenceMethod.getResponseItem() != null) {
+                                LOGGER.debug("MyResponseType of occurrence " + occurrence.originalStart + " of " + masterUid + ": "
+                                        + getOccurrenceMethod.getResponseItem().get("MyResponseType"));
+                            }
                             byte[] occurrenceContent = getOccurrenceMethod.getMimeContent();
                             VObject modifiedOccurrence = occurrenceContent == null ? null
                                     : new VCalendar(occurrenceContent, getCalendarEmail(folderPath), getVTimezone()).getFirstVevent();

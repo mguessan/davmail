@@ -18,12 +18,17 @@
  */
 package davmail.exchange.ews;
 
+import davmail.Settings;
+import davmail.exception.DavMailException;
 import davmail.exchange.AbstractExchangeSessionTestCase;
 import davmail.exchange.ExchangeSession;
 
+import javax.mail.Folder;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Webdav specific unit tests
@@ -77,4 +82,81 @@ public class TestEwsExchangeSession extends AbstractExchangeSessionTestCase {
         ewsSession.loadVtimezone();
     }
 
+    public void testContactGroup() throws IOException {
+        // http://blog.orbitone.com/post/Exchange-webservice-Creating-a-distribution-list
+        EWSMethod.Item newItem = new EWSMethod.Item();
+        newItem.type = "DistributionList";
+        newItem.put("ItemClass", "IPM.DistList");
+        newItem.put("Subject", "testlist");
+        // force urlcompname on create
+        String itemName = UUID.randomUUID().toString() + ".EML";
+        List<FieldUpdate> properties = new ArrayList<FieldUpdate>();
+        properties.add(Field.createFieldUpdate("urlcompname", itemName));
+        //buildFieldUpdates(properties);
+        newItem.setFieldUpdates(properties);
+        CreateItemMethod createOrUpdateItemMethod = new CreateItemMethod(MessageDisposition.SaveOnly, ewsSession.getFolderId("contacts"), newItem);
+        ewsSession.executeMethod(createOrUpdateItemMethod);
+        System.out.println(createOrUpdateItemMethod.getStatusCode());
+    }
+
+    public void testListContacts() throws IOException {
+        List<ExchangeSession.Contact> contacts = ewsSession.searchContacts("contacts", ExchangeSession.CONTACT_ATTRIBUTES, null, 100);
+        for (ExchangeSession.Contact contact:contacts) {
+            GetItemMethod getItemMethod;
+            getItemMethod = new GetItemMethod(BaseShape.ALL_PROPERTIES, ((EwsExchangeSession.Contact)contact).itemId, false);
+            ewsSession.executeMethod(getItemMethod);
+            System.out.println(getItemMethod.getResponseItems().get(0).getMembers());
+            System.out.println(contact.getBody());
+        }
+    }
+
+    public void testGetUserPhoto() throws IOException {
+        String email = ewsSession.getEmail();
+        GetUserPhotoMethod userPhotoMethod = new GetUserPhotoMethod(email, GetUserPhotoMethod.SizeRequested.HR240x240);
+        ewsSession.executeMethod(userPhotoMethod);
+        EWSMethod.Item item = userPhotoMethod.getResponseItem();
+        assertNotNull(item);
+        assertNotNull(item.mimeContent);
+        assertEquals("image/pjpeg", item.type);
+
+    }
+
+    public void testConvertDateFromExchange() throws DavMailException {
+        // yyyy-MM-dd'T'HH:mm:ss'Z'
+        String value = "2018-11-01T23:40:22Z";
+        assertEquals("20181101T234022Z", ewsSession.convertDateFromExchange(value));
+    }
+
+    public void testListAllFolders() throws IOException {
+        List<ExchangeSession.Folder> folders = ewsSession.getSubFolders("", null, true);
+        for (ExchangeSession.Folder folder : folders) {
+            System.out.println(folder.folderPath);
+        }
+
+
+    }
+
+    public void testListSharedAllFolders() throws IOException {
+
+        String shared = Settings.getProperty("davmail.shared");
+
+        List<ExchangeSession.Folder> folders = ewsSession.getSubFolders("/users/"+shared+"/", null, true);
+        for (ExchangeSession.Folder folder : folders) {
+            System.out.println(folder.folderPath);
+        }
+    }
+
+    public void testListTrashFolders() throws IOException {
+        List<ExchangeSession.Folder> folders = ewsSession.getSubFolders("Trash", null, true);
+        for (ExchangeSession.Folder folder : folders) {
+            System.out.println(folder.folderPath);
+        }
+    }
+
+    public void testListINBOXFolders() throws IOException {
+        List<ExchangeSession.Folder> folders = ewsSession.getSubFolders("INBOX", null, true);
+        for (ExchangeSession.Folder folder : folders) {
+            System.out.println(folder.folderPath);
+        }
+    }
 }

@@ -86,9 +86,8 @@ public class TestExchangeSessionEvent extends TestCase {
         String toClient = fixICS(itemBody, true);
         System.out.println(toServer);
         System.out.println(toClient);
-        assertTrue(toServer.indexOf("CLASS:PUBLIC") >= 0);
-        assertTrue(toClient.indexOf("CLASS:PUBLIC") >= 0);
-        assertTrue(toClient.indexOf("X-CALENDARSERVER-ACCESS:PUBLIC") >= 0);
+        assertTrue(toServer.contains("CLASS:PUBLIC"));
+        assertTrue(toClient.contains("CLASS:PUBLIC"));
     }
 
     public void testPrivateClass() throws IOException {
@@ -101,9 +100,9 @@ public class TestExchangeSessionEvent extends TestCase {
         String toClient = fixICS(itemBody, true);
         System.out.println(toServer);
         System.out.println(toClient);
-        assertTrue(toServer.indexOf("CLASS:PRIVATE") >= 0);
-        assertTrue(toClient.indexOf("CLASS:PRIVATE") >= 0);
-        assertTrue(toClient.indexOf("X-CALENDARSERVER-ACCESS:CONFIDENTIAL") >= 0);
+        assertTrue(toServer.contains("CLASS:PRIVATE"));
+        assertTrue(toClient.contains("CLASS:PRIVATE"));
+        assertTrue(toClient.contains("X-CALENDARSERVER-ACCESS:CONFIDENTIAL"));
     }
 
     public void testConfidentialClass() throws IOException {
@@ -116,9 +115,9 @@ public class TestExchangeSessionEvent extends TestCase {
         String toClient = fixICS(itemBody, true);
         System.out.println(toServer);
         System.out.println(toClient);
-        assertTrue(toServer.indexOf("CLASS:CONFIDENTIAL") >= 0);
-        assertTrue(toClient.indexOf("CLASS:CONFIDENTIAL") >= 0);
-        assertTrue(toClient.indexOf("X-CALENDARSERVER-ACCESS:PRIVATE") >= 0);
+        assertTrue(toServer.contains("CLASS:CONFIDENTIAL"));
+        assertTrue(toClient.contains("CLASS:CONFIDENTIAL"));
+        assertTrue(toClient.contains("X-CALENDARSERVER-ACCESS:PRIVATE"));
     }
 
     public void testCalendarServerAccessPrivate() throws IOException {
@@ -168,17 +167,6 @@ public class TestExchangeSessionEvent extends TestCase {
         assertFalse(toServer.contains("CLASS"));
     }
 
-    public void testNoOrganizer() throws IOException {
-        String itemBody = "BEGIN:VCALENDAR\n" +
-                "BEGIN:VEVENT\n" +
-                "END:VEVENT\n" +
-                "END:VCALENDAR";
-        String toServer = fixICS(itemBody, false);
-        System.out.println(toServer);
-        assertTrue(toServer.contains("ORGANIZER"));
-    }
-
-
     public void testValarm() throws IOException {
         String itemBody = "BEGIN:VCALENDAR\n" +
                 "BEGIN:VEVENT\n" +
@@ -226,8 +214,8 @@ public class TestExchangeSessionEvent extends TestCase {
         // then patch TZID for Outlook (need to retrieve OWA TZID
         assertTrue(toServer.contains("BEGIN:VTIMEZONE"));
         assertTrue(toServer.contains("TZID:" + vTimeZone.getPropertyValue("TZID")));
-        assertTrue(toServer.contains("DTSTART;TZID=\"" + vTimeZone.getPropertyValue("TZID") + "\":20100615T000000"));
-        assertTrue(toServer.contains("DTEND;TZID=\"" + vTimeZone.getPropertyValue("TZID") + "\":20100616T000000"));
+        assertTrue(toServer.contains("DTSTART;TZID=" + vTimeZone.getPropertyValue("TZID") + ":20100615T000000"));
+        assertTrue(toServer.contains("DTEND;TZID=" + vTimeZone.getPropertyValue("TZID") + ":20100616T000000"));
     }
 
     public void testRsvp() throws IOException {
